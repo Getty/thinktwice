@@ -1,0 +1,96 @@
+{
+  "action": "ack",
+  "rules": [
+    {
+      "id": "rm-root",
+      "action": "block",
+      "pattern": "\\brm\\s+-[a-zA-Z]*[rR][a-zA-Z]*\\s+(--no-preserve-root\\s+)?(/|/\\*|/etc/?|/home/?|/srv/?|/var/?|/usr/?|~/?|\\$HOME/?)(\\s|$|;|&|')",
+      "why": "Recursively deletes a root, system or home directory.",
+      "examples": {
+        "hit": ["rm -rf /", "ssh root@host 'rm -rf /srv'", "rm -rf ~/", "rm -r /etc"],
+        "miss": ["rm -rf /srv/app/cache", "rm -rf /tmp/x", "rm -rf ./build"]
+      }
+    },
+    {
+      "id": "disk-wipe",
+      "pattern": "\\b(mkfs(\\.\\w+)?|wipefs|blkdiscard)\\b|\\bsgdisk\\s+(-Z|--zap)|\\bdd\\b[^\\n]*\\bof=/dev/",
+      "why": "Formats or overwrites a block device.",
+      "check": "Is the device identified by /dev/disk/by-id? Is it really unused?",
+      "examples": {
+        "hit": ["mkfs.ext4 /dev/sdb1", "dd if=x.img of=/dev/sdc bs=4M", "wipefs -a /dev/sdb"],
+        "miss": ["dd if=/dev/zero of=/tmp/test bs=1M count=1", "lsblk -f"]
+      }
+    },
+    {
+      "id": "host-power",
+      "pattern": "(?m)(^|[;&|('\"]\\s*|\\bssh\\s+(-\\S+\\s+)*\\S+\\s+|\\bsudo\\s+(-\\S+\\s+)*)(reboot|poweroff|halt)\\b(?![.-])|\\bshutdown\\s+(-[rhP]|now)|\\bsystemctl\\s+(reboot|poweroff|halt|kexec)\\b",
+      "why": "Restarts or powers off a host, with every service on it.",
+      "check": "Which host? What runs there, and who expects it to be up?",
+      "examples": {
+        "hit": ["ssh root@db1 reboot", "systemctl reboot", "sudo shutdown -r now"],
+        "miss": ["cat reboot.log", "journalctl --list-boots", "git commit -m 'checked after the reboot'"]
+      }
+    },
+    {
+      "id": "publish",
+      "commands": [
+        "git push", "gh release create", "gh pr create", "gh pr merge", "gh pr comment",
+        "gh issue create", "gh issue comment", "docker push", "npm publish",
+        "cargo publish", "twine upload", "cpan-upload", "dzil release"
+      ],
+      "why": "Leaves the machine, or speaks in the maintainer's name.",
+      "check": "Did the user approve exactly this push, release or comment?",
+      "examples": {
+        "hit": ["git push origin main", "git -C ../lib push", "gh pr create --fill", "npm publish"],
+        "miss": ["git status", "git log --oneline", "gh pr view 3", "git pushd"]
+      }
+    },
+    {
+      "id": "git-discard",
+      "pattern": "\\bgit\\s+(reset\\s+--hard|clean\\s+-[a-zA-Z]*f|checkout\\s+--\\s+\\.|restore\\s+\\.|stash\\s+(drop|clear)|branch\\s+-D)|\\bgit\\s+push\\b[^\\n]*(--force|\\s-f\\b)",
+      "why": "Discards local changes or history.",
+      "check": "Did you look at `git status` and `git stash list`? Could the changes belong to another agent?",
+      "examples": {
+        "hit": ["git reset --hard HEAD~1", "git clean -fdx", "git push --force origin main"],
+        "miss": ["git reset HEAD file", "git stash list", "git push origin main"]
+      }
+    },
+    {
+      "id": "docker-prune",
+      "commands": [
+        "docker system prune", "docker volume prune", "docker volume rm",
+        "docker image prune", "docker container prune", "docker network prune"
+      ],
+      "pattern": "\\bcompose\\b[^\\n]*\\bdown\\b[^\\n]*(\\s-v\\b|--volumes)",
+      "why": "Removes containers, images or volumes for everything on this Docker host.",
+      "check": "`docker builder prune` clears only the build cache. Volumes hold data.",
+      "examples": {
+        "hit": ["docker system prune -af", "docker compose -f x.yml down -v", "docker volume rm data"],
+        "miss": ["docker builder prune -f", "docker system df", "docker compose ps"]
+      }
+    },
+    {
+      "id": "k8s-destructive",
+      "commands": [
+        "kubectl delete", "kubectl drain", "kubectl replace --force",
+        "helm uninstall", "helm delete", "terraform destroy", "tofu destroy"
+      ],
+      "why": "Deletes or evicts workloads or infrastructure.",
+      "check": "Which cluster and namespace is the current context? Is the current state recorded?",
+      "examples": {
+        "hit": ["kubectl delete ns staging", "kubectl -n prod delete pod web-0", "terraform destroy -auto-approve"],
+        "miss": ["kubectl get pods -A", "kubectl describe node n1", "terraform plan"]
+      }
+    },
+    {
+      "id": "db-drop",
+      "pattern": "(?i)\\b(drop\\s+(database|schema|table)|truncate\\s+(table\\s+)?\\w)|\\bdropdb\\b",
+      "why": "Drops or empties database objects.",
+      "check": "Which server does this connection reach? Is there a dump?",
+      "examples": {
+        "hit": ["psql -c 'DROP TABLE users'", "dropdb app", "mysql -e 'truncate table log'"],
+        "miss": ["psql -c 'select 1'", "pg_dump app > app.sql"]
+      }
+    }
+  ]
+}

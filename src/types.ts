@@ -1,0 +1,78 @@
+export type Env = Readonly<Record<string, string | undefined>>;
+
+export interface RuleExamples {
+  hit?: string[];
+  miss?: string[];
+}
+
+export interface Rule {
+  id: string;
+  why: string;
+  check?: string;
+  /** ack, block, ask or a handler name; absent: the configuration's default. */
+  action?: string;
+  examples?: RuleExamples;
+  /** The file the rule came from. */
+  source: string;
+  matchers: RegExp[];
+  unless?: RegExp;
+}
+
+export interface Handler {
+  type: "http" | "mcp";
+  url?: string;
+  headers?: Record<string, string>;
+  /** http: the request body, with placeholders, in place of the payload. */
+  body?: unknown;
+  /** mcp: the name of a server in .mcp.json or ~/.claude.json. */
+  server?: string;
+  command?: string | string[];
+  args?: string[];
+  env?: Record<string, string>;
+  tool?: string;
+  /** mcp: the tool arguments, with placeholders, in place of the payload. */
+  arguments?: unknown;
+  /** Seconds. */
+  timeout: number;
+  /** Seconds a verdict is kept for the same command in the same session; 0: never. */
+  cache: number;
+  onError: "ack" | "block" | "allow";
+  mayAllow: boolean;
+  reasonPath?: string;
+  decisionPath?: string;
+}
+
+export interface Config {
+  rules: Rule[];
+  handlers: Record<string, Handler>;
+  defaultAction: string;
+  sources: string[];
+}
+
+export interface Verdict {
+  decision: "ack" | "deny" | "ask" | "allow";
+  reason: string;
+  error?: string;
+  cached?: boolean;
+}
+
+/** Where a command comes from and where thinktwice keeps its files. */
+export interface Context {
+  env: Env;
+  home: string;
+  project: string;
+  cwd?: string;
+  sessionId?: string;
+  agentType?: string;
+  permissionMode?: string;
+}
+
+export type Assess = (
+  name: string,
+  handler: Handler,
+  rules: Rule[],
+  command: string,
+  text: string,
+  acks: Record<string, string>,
+  context: Context,
+) => Promise<Verdict>;

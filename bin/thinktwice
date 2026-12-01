@@ -1,0 +1,13 @@
+#!/bin/sh
+# thinktwice: runs dist/cli.js on the pinned Bun of getty-bun (installs it on first use).
+set -eu
+self=$0
+while [ -L "$self" ]; do
+  target=$(readlink -- "$self")
+  case "$target" in
+    /*) self=$target ;;
+    *) self=$(dirname -- "$self")/$target ;;
+  esac
+done
+root=$(CDPATH='' cd -P -- "$(dirname -- "$self")/.." && pwd)
+exec sh "$root/bootstrap/getty-bun.sh" run dist/cli.js "$@"

@@ -1,0 +1,10 @@
+{
+  "name": "thinktwice",
+  "description": "A pause before risky shell commands, decided by your rules and not by a model: a matching command is refused once with the reason and runs after an acknowledgement, is blocked, goes to the permission prompt, or is sent to an HTTPS endpoint or MCP tool that assesses the damage. Works in bypass mode.",
+  "author": {
+    "name": "Torsten Raudssus",
+    "email": "getty@conflict.industries"
+  },
+  "homepage": "https://github.com/Getty/thinktwice",
+  "license": "Artistic-2.0"
+}

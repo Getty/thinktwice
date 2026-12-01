@@ -1,0 +1,26 @@
+{
+  "name": "thinktwice",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Artistic-2.0",
+  "type": "module",
+  "description": "A pause before risky shell commands, decided by your rules and not by a model",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Getty/thinktwice.git"
+  },
+  "gettyBun": {
+    "contractVersion": 1,
+    "bunVersion": "1.4.5"
+  },
+  "scripts": {
+    "build": "bun build --target=bun --outdir=dist src/hook.ts src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test ./test/"
+  },
+  "devDependencies": {
+    "@getty/agent-bun-runtime": "0.2.1",
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
+}

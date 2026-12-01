@@ -1,0 +1,10 @@
+node_modules/
+*.tsbuildinfo
+.claude/settings.local.json
+
+# Claude Code worktrees (claude --worktree / isolated agents) -- never commit
+/.claude/worktrees/
+
+# skilletor renders these from .claude/skilletor.json
+/.claude/skills/
+/.claude/skilletor.lock.json

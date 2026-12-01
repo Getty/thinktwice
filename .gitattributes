@@ -1,0 +1,3 @@
+# Line endings stay LF in every checkout, whatever core.autocrlf says: the
+# starters and the polyglot are built for LF, dist/ is checked byte for byte.
+* text=auto eol=lf
