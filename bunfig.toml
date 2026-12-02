@@ -1,3 +1,6 @@
 # tsc starts with `#!/usr/bin/env node`: let the scripts run it on the pinned Bun.
 [run]
 bun = true
+
+[test]
+preload = ["./test/lib/setup.ts"]

@@ -1,0 +1,345 @@
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { compileHandler, stateDir } from "../src/config.ts";
+import { evaluate } from "../src/core.ts";
+import { assess, buildPayload, interpret, render } from "../src/handlers.ts";
+import type { Context, Handler } from "../src/types.ts";
+import { VERSION } from "../src/version.ts";
+import { RULES, config, context, rules } from "./lib/helper.ts";
+
+interface Seen {
+  method: string;
+  path: string;
+  headers: Headers;
+  body: string;
+}
+
+let seen: Seen[] = [];
+let reply: (body: string) => Response | Promise<Response> = () => new Response("");
+
+const server = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  async fetch(req) {
+    const body = await req.text();
+    seen.push({ method: req.method, path: new URL(req.url).pathname, headers: req.headers, body });
+    return reply(body);
+  },
+});
+afterAll(() => server.stop(true));
+beforeEach(() => {
+  seen = [];
+  reply = () => new Response("");
+});
+
+const url = (path = "/assess") => `http://127.0.0.1:${server.port}${path}`;
+const http = (extra: Record<string, unknown> = {}): Handler =>
+  compileHandler("damage", { type: "http", url: url(), cache: 0, ...extra });
+const hit = rules([RULES[1]]);
+const ask = (h: Handler, ctx: Context = context(), command = "reboot") => assess("damage", h, hit, command, command, {}, ctx);
+
+describe("payload", () => {
+  test("carries the command, the matched rules, their acknowledgements and the session", () => {
+    const ctx = { ...context(), agentType: "Explore", permissionMode: "bypassPermissions" };
+    const p = buildPayload(rules([RULES[0], RULES[1]]), "zfs destroy x && reboot", { reboot: "approved", other: "not matched" }, ctx);
+    expect(p).toEqual({
+      thinktwice: 1,
+      command: "zfs destroy x && reboot",
+      rules: [
+        { id: "zfs-destroy", why: "Deletes data for good." },
+        { id: "reboot", why: "Interrupts services.", check: "Which host?" },
+      ],
+      acks: { reboot: "approved" },
+      cwd: ctx.cwd!,
+      project: ctx.project,
+      session_id: "s1",
+      agent_type: "Explore",
+      permission_mode: "bypassPermissions",
+    });
+  });
+
+  test("what the context lacks is null", () => {
+    const { cwd: _cwd, sessionId: _s, ...ctx } = context();
+    const p = buildPayload(hit, "reboot", {}, ctx);
+    expect([p.cwd, p.session_id, p.agent_type, p.permission_mode]).toEqual([null, null, null, null]);
+  });
+
+  test("render fills the placeholders in every string of a template", () => {
+    const ctx = context();
+    const p = buildPayload(rules([RULES[0], RULES[1]]), "zfs destroy x && reboot", {}, ctx);
+    const out = render(
+      { model: "m", n: 1, ok: true, none: null, messages: [{ content: "{command}|{rules}|{cwd}|{project}|{other}" }], why: "{why}", check: "{check}", all: "{payload}" },
+      p,
+    ) as Record<string, unknown>;
+    expect(out.model).toBe("m");
+    expect([out.n, out.ok, out.none]).toEqual([1, true, null]);
+    expect((out.messages as { content: string }[])[0]!.content).toBe(
+      `zfs destroy x && reboot|zfs-destroy, reboot|${ctx.cwd}|${ctx.project}|{other}`,
+    );
+    expect(out.why).toBe("zfs-destroy: Deletes data for good.\nreboot: Interrupts services.");
+    expect(out.check).toBe("reboot: Which host?");
+    expect(JSON.parse(out.all as string)).toEqual(p);
+  });
+});
+
+describe("interpret", () => {
+  const plain = http();
+
+  test.each([
+    [{ decision: "DENY ", reason: "  Deletes rpool.  " }, "deny", "Deletes rpool."],
+    ['{"decision":"ask","reason":"Ask first."}', "ask", "Ask first."],
+    [{ reason: "Only a reason." }, "ack", "Only a reason."],
+    [{ decision: "allow" }, "allow", ""],
+    ["Plain text is the reason.", "ack", "Plain text is the reason."],
+    ['"a JSON string is text"', "ack", '"a JSON string is text"'],
+    [{ decision: "ack", reason: { lines: ["a", "b"] } }, "ack", '{"lines":["a","b"]}'],
+  ])("%j", (answer, decision, reason) => {
+    expect(interpret(plain, answer)).toEqual({ decision: decision as "ack", reason });
+  });
+
+  test("a long reason is cut", () => {
+    expect(interpret(plain, "x".repeat(5000)).reason).toHaveLength(4000);
+  });
+
+  test.each([
+    ["", "neither"],
+    ["   ", "neither"],
+    [{ verdict: "deny" }, "neither"],
+    ["[1,2]", "neither"],
+    [{ decision: "maybe" }, "unknown decision 'maybe'"],
+  ])("rejects %j", (answer, message) => {
+    expect(() => interpret(plain, answer)).toThrow(message);
+  });
+
+  test("reasonPath and decisionPath dig into the answer", () => {
+    const h = http({ reasonPath: "choices.0.message.content", decisionPath: "meta.verdict" });
+    const answer = { choices: [{ message: { content: "From the model." } }], meta: { verdict: "Ask" } };
+    expect(interpret(h, answer)).toEqual({ decision: "ask", reason: "From the model." });
+    expect(interpret(http({ reasonPath: "a" }), { a: "x" })).toEqual({ decision: "ack", reason: "x" });
+    expect(interpret(http({ decisionPath: "d" }), { d: "deny" })).toEqual({ decision: "deny", reason: "" });
+  });
+
+  test("a path that leads nowhere, or text where JSON is expected, is an error", () => {
+    expect(() => interpret(http({ reasonPath: "choices.1.text" }), { choices: [{ text: "x" }] })).toThrow("nothing at 'choices.1.text'");
+    expect(() => interpret(http({ reasonPath: "a.b" }), { a: "string" })).toThrow("nothing at");
+    expect(() => interpret(http({ reasonPath: "a" }), "plain text")).toThrow("not JSON");
+  });
+});
+
+describe("http handler", () => {
+  test("posts the payload as JSON and reads a JSON answer", async () => {
+    reply = () => Response.json({ decision: "deny", reason: "Restarts the database host." });
+    const ctx = context();
+    expect(await ask(http(), ctx)).toEqual({ decision: "deny", reason: "Restarts the database host." });
+    expect(seen).toHaveLength(1);
+    const req = seen[0]!;
+    expect([req.method, req.path]).toEqual(["POST", "/assess"]);
+    expect(req.headers.get("content-type")).toBe("application/json");
+    expect(req.headers.get("user-agent")).toBe(`thinktwice/${VERSION}`);
+    expect(JSON.parse(req.body)).toEqual(JSON.parse(JSON.stringify(buildPayload(hit, "reboot", {}, ctx))));
+  });
+
+  test("headers and the URL take ${VAR} from the environment", async () => {
+    reply = () => Response.json({ reason: "ok" });
+    const h = http({ url: `http://127.0.0.1:\${PORT}/x`, headers: { Authorization: "Bearer ${TOKEN}", "X-Fixed": "1" } });
+    await ask(h, context({ PORT: String(server.port), TOKEN: "s3cret" }));
+    expect(seen[0]!.path).toBe("/x");
+    expect(seen[0]!.headers.get("authorization")).toBe("Bearer s3cret");
+    expect(seen[0]!.headers.get("x-fixed")).toBe("1");
+  });
+
+  test("a variable that is not set is a handler failure", async () => {
+    const v = await ask(http({ url: "http://127.0.0.1:${NO_SUCH_PORT}/x" }));
+    expect(v).toEqual({ decision: "ack", reason: "", error: "environment variable NO_SUCH_PORT is not set" });
+    expect(seen).toHaveLength(0);
+  });
+
+  test("a body template replaces the payload, reasonPath reads the answer (OpenAI style)", async () => {
+    reply = () => Response.json({ choices: [{ index: 0, message: { role: "assistant", content: "Reboots db1; 40 services stop." } }] });
+    const h = http({
+      body: { model: "small", messages: [{ role: "user", content: "Command: {command}\nRules:\n{why}" }] },
+      reasonPath: "choices.0.message.content",
+    });
+    expect(await ask(h)).toEqual({ decision: "ack", reason: "Reboots db1; 40 services stop." });
+    expect(JSON.parse(seen[0]!.body)).toEqual({
+      model: "small",
+      messages: [{ role: "user", content: "Command: reboot\nRules:\nreboot: Interrupts services." }],
+    });
+  });
+
+  test("a plain text answer is the reason of an ack", async () => {
+    reply = () => new Response("Restarts the host.\n", { headers: { "Content-Type": "text/plain" } });
+    expect(await ask(http())).toEqual({ decision: "ack", reason: "Restarts the host." });
+  });
+
+  test("allow counts only with mayAllow", async () => {
+    reply = () => Response.json({ decision: "allow", reason: "Only a test VM." });
+    expect(await ask(http())).toEqual({ decision: "ack", reason: "Only a test VM." });
+    expect(await ask(http({ mayAllow: true }))).toEqual({ decision: "allow", reason: "Only a test VM." });
+  });
+
+  test.each([
+    ["ack", "ack"],
+    ["block", "deny"],
+    ["allow", "allow"],
+  ])("an HTTP error with onError %s gives %s", async (onError, decision) => {
+    reply = () => new Response("down for maintenance", { status: 503 });
+    expect(await ask(http({ onError }))).toEqual({ decision: decision as "ack", reason: "", error: "HTTP 503" });
+  });
+
+  test("an answer it cannot read is a handler failure", async () => {
+    reply = () => Response.json({ verdict: "deny" });
+    const v = await ask(http({ onError: "block" }));
+    expect(v.decision).toBe("deny");
+    expect(v.error).toContain("neither 'decision' nor 'reason'");
+  });
+
+  test("a redirect is refused, not followed", async () => {
+    reply = () => new Response(null, { status: 302, headers: { Location: url("/elsewhere") } });
+    const v = await ask(http());
+    expect(v.decision).toBe("ack");
+    expect(v.error).toBeTruthy();
+    expect(seen.map((s) => s.path)).toEqual(["/assess"]);
+  });
+
+  test("a slow handler times out", async () => {
+    reply = async () => {
+      await Bun.sleep(2000);
+      return Response.json({ decision: "allow" });
+    };
+    const started = Date.now();
+    expect(await ask(http({ timeout: 0.2 }))).toEqual({ decision: "ack", reason: "", error: "timed out" });
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
+});
+
+describe("verdict cache", () => {
+  const cached = (extra: Record<string, unknown> = {}) => http({ cache: 60, ...extra });
+  const cacheDir = (ctx: Context) => join(stateDir(ctx), "cache");
+
+  test("the same command in the same session is asked once", async () => {
+    reply = () => Response.json({ decision: "deny", reason: "Restarts the host." });
+    const ctx = context();
+    expect(await ask(cached(), ctx)).toEqual({ decision: "deny", reason: "Restarts the host." });
+    expect(await ask(cached(), ctx)).toEqual({ decision: "deny", reason: "Restarts the host.", cached: true });
+    expect(seen).toHaveLength(1);
+  });
+
+  test("another session, command or handler asks again", async () => {
+    reply = () => Response.json({ decision: "deny", reason: "x" });
+    const ctx = context();
+    await ask(cached(), ctx);
+    await ask(cached(), { ...ctx, sessionId: "s2" });
+    await ask(cached(), ctx, "reboot now");
+    await assess("other", cached(), hit, "reboot", "reboot", {}, ctx);
+    expect(seen).toHaveLength(4);
+  });
+
+  test("a failure is not kept", async () => {
+    const ctx = context();
+    reply = () => new Response("", { status: 500 });
+    expect((await ask(cached(), ctx)).error).toBe("HTTP 500");
+    reply = () => Response.json({ decision: "deny", reason: "x" });
+    expect(await ask(cached(), ctx)).toEqual({ decision: "deny", reason: "x" });
+    expect(seen).toHaveLength(2);
+  });
+
+  test("the verdict kept is the one returned: allow without mayAllow stays an ack", async () => {
+    reply = () => Response.json({ decision: "allow", reason: "x" });
+    const ctx = context();
+    await ask(cached(), ctx);
+    expect(await ask(cached(), ctx)).toEqual({ decision: "ack", reason: "x", cached: true });
+  });
+
+  test("an entry older than the handler's cache time is asked again", async () => {
+    reply = () => Response.json({ decision: "deny", reason: "x" });
+    const ctx = context();
+    await ask(cached(), ctx);
+    const [file] = readdirSync(cacheDir(ctx));
+    const path = join(cacheDir(ctx), file!);
+    const entry = JSON.parse(readFileSync(path, "utf8")) as { ts: number };
+    writeFileSync(path, JSON.stringify({ ...entry, ts: entry.ts - 61 }));
+    expect((await ask(cached(), ctx)).cached).toBeUndefined();
+    expect(seen).toHaveLength(2);
+  });
+
+  test("a damaged entry is ignored", async () => {
+    reply = () => Response.json({ decision: "deny", reason: "x" });
+    const ctx = context();
+    await ask(cached(), ctx);
+    const [file] = readdirSync(cacheDir(ctx));
+    writeFileSync(join(cacheDir(ctx), file!), JSON.stringify({ ts: Date.now() / 1000, decision: "shrug" }));
+    expect((await ask(cached(), ctx)).cached).toBeUndefined();
+  });
+
+  test("files older than a day are removed when a verdict is stored", async () => {
+    reply = () => Response.json({ decision: "deny", reason: "x" });
+    const ctx = context();
+    await ask(cached(), ctx);
+    const [old] = readdirSync(cacheDir(ctx));
+    const day = Date.now() / 1000 - 86_401;
+    utimesSync(join(cacheDir(ctx), old!), day, day);
+    await ask(cached(), ctx, "reboot now");
+    expect(readdirSync(cacheDir(ctx))).not.toContain(old);
+    expect(readdirSync(cacheDir(ctx))).toHaveLength(1);
+  });
+
+  test("cache 0 keeps nothing", async () => {
+    reply = () => Response.json({ decision: "deny", reason: "x" });
+    const ctx = context();
+    await ask(http(), ctx);
+    await ask(http(), ctx);
+    expect(seen).toHaveLength(2);
+    expect(existsSync(cacheDir(ctx))).toBe(false);
+  });
+});
+
+describe("a handler in evaluate", () => {
+  const cfg = (extra: Record<string, unknown> = {}) =>
+    config([{ ...RULES[1], action: "damage" }, RULES[2]], { handlers: { damage: http(extra) } });
+
+  test("its deny refuses with the assessment", async () => {
+    reply = () => Response.json({ decision: "deny", reason: "db1 serves production." });
+    const d = await evaluate("ssh db1 reboot", cfg(), context(), assess);
+    expect(d.action).toBe("deny");
+    expect(d.reason).toContain("⛔ [reboot] refused by damage: Interrupts services.");
+    expect(d.reason).toContain("Assessment (damage): db1 serves production.");
+    expect(d.verdicts).toEqual({ damage: { decision: "deny", cached: false } });
+  });
+
+  test("its ack asks for an acknowledgement, which then clears the command", async () => {
+    reply = () => Response.json({ decision: "ack", reason: "A test VM." });
+    const d = await evaluate("reboot", cfg(), context(), assess);
+    expect(d.action).toBe("deny");
+    expect(d.reason).toContain("Assessment (damage): A test VM.");
+    expect(d.reason).toContain("# ack:reboot ");
+    const acked = await evaluate("# ack:reboot the user asked to restart the test VM\nreboot", cfg(), context(), assess);
+    expect(acked.action).toBe("allow");
+    expect(JSON.parse(seen[1]!.body).acks).toEqual({ reboot: "the user asked to restart the test VM" });
+  });
+
+  test("its failure is shown and falls back to an acknowledgement", async () => {
+    reply = () => new Response("", { status: 500 });
+    const d = await evaluate("reboot", cfg(), context(), assess);
+    expect(d.action).toBe("deny");
+    expect(d.reason).toContain("Assessment (damage): unavailable (HTTP 500). An acknowledgement is required instead.");
+    expect(d.verdicts).toEqual({ damage: { decision: "ack", cached: false, error: "HTTP 500" } });
+  });
+
+  test("with mayAllow its allow lets the command run", async () => {
+    reply = () => Response.json({ decision: "allow", reason: "A test VM." });
+    const d = await evaluate("reboot", cfg({ mayAllow: true }), context(), assess);
+    expect(d.action).toBe("allow");
+    expect(d.reason).toBe("");
+  });
+
+  test("a command a block rule refuses anyway is not sent", async () => {
+    const d = await evaluate("rm -rf / ; reboot", cfg(), context(), assess);
+    expect(d.action).toBe("deny");
+    expect(d.reason).toContain("⛔ [rm-rf-root] blocked");
+    expect(d.reason).toContain("⚠ [reboot]");
+    expect(seen).toHaveLength(0);
+  });
+});

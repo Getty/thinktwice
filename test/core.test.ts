@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { compileHandler } from "../src/config.ts";
 import { commandRegex, compileRule, evaluate, selftest, toRegExp } from "../src/core.ts";
 import type { Assess } from "../src/types.ts";
 import { RULES, config, context, rules } from "./lib/helper.ts";
@@ -160,5 +161,25 @@ describe("rule files", () => {
   test("selftest checks the examples of each rule", () => {
     expect(selftest(rules([{ ...RULES[0], examples: { hit: ["zpool destroy tank"], miss: ["zpool status"] } }]))).toEqual([]);
     expect(selftest(rules([{ ...RULES[0], examples: { hit: ["zpool status"], miss: ["zfs destroy x"] } }]))).toHaveLength(2);
+  });
+});
+
+describe("handlers", () => {
+  test("the rules of one handler go to it in one call, with the text the rules saw", async () => {
+    const calls: { name: string; rules: string[]; command: string; text: string; acks: Record<string, string> }[] = [];
+    const record: Assess = async (name, _h, hit, command, text, acks) => {
+      calls.push({ name, rules: hit.map((r) => r.id), command, text, acks });
+      return { decision: "deny", reason: "No." };
+    };
+    const handlers = { damage: compileHandler("damage", { type: "http", url: "https://judge.example/a" }) };
+    const cfg = config([{ ...RULES[0], action: "damage" }, { ...RULES[1], action: "damage" }], { handlers });
+    const command = "# ack:reboot the user wants the restart now\nzfs destroy rpool/t && reboot";
+    const d = await evaluate(command, cfg, context(), record);
+    expect(calls).toEqual([
+      { name: "damage", rules: ["zfs-destroy", "reboot"], command, text: "\nzfs destroy rpool/t && reboot", acks: { reboot: "the user wants the restart now" } },
+    ]);
+    expect(d.reason).toContain("⛔ [zfs-destroy] refused by damage");
+    expect(d.reason).toContain("⛔ [reboot] refused by damage");
+    expect(d.reason.match(/Assessment \(damage\): No\./g)).toHaveLength(1);
   });
 });

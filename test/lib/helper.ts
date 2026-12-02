@@ -1,12 +1,20 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { compileRule } from "../../src/core.ts";
 import type { Config, Context, Rule } from "../../src/types.ts";
 
+// Every directory a test makes lives under one root; test/lib/setup.ts removes
+// it after the run (bun test fires no process "exit" event).
+const ROOT = mkdtempSync(join(tmpdir(), "thinktwice-test-"));
+
+export function cleanup(): void {
+  rmSync(ROOT, { recursive: true, force: true });
+}
+
 export function tmp(): string {
-  return mkdtempSync(join(tmpdir(), "thinktwice-test-"));
+  return mkdtempSync(join(ROOT, "t-"));
 }
 
 /** A context whose home, project and state are fresh directories. */

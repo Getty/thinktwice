@@ -1,0 +1,177 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import { run } from "../src/cli.ts";
+import type { Context } from "../src/types.ts";
+import { VERSION } from "../src/version.ts";
+import { RULES, context, tmp, writeConfig } from "./lib/helper.ts";
+
+const EXAMPLES = join(dirname(import.meta.dir), "examples", "thinktwice.json");
+
+async function cli(argv: string[], ctx: Context = context(), env: Record<string, string> = {}) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await run(argv, { env: { ...ctx.env, ...env }, cwd: ctx.project, out: (l) => out.push(l), err: (l) => err.push(l) });
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+
+function withRules(raw: unknown[] = RULES, extra: Record<string, unknown> = {}): Context {
+  const ctx = context();
+  writeConfig(ctx, { rules: raw, ...extra });
+  return ctx;
+}
+
+let asked = 0;
+const judge = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch() {
+    asked++;
+    return Response.json({ decision: "deny", reason: "db1 serves production." });
+  },
+});
+afterAll(() => judge.stop(true));
+
+describe("thinktwice", () => {
+  test("--version, help, and anything else", async () => {
+    expect(await cli(["--version"])).toEqual({ code: 0, out: `thinktwice ${VERSION}`, err: "" });
+    expect((await cli(["-V"])).out).toBe(`thinktwice ${VERSION}`);
+    const help = await cli(["help"]);
+    expect(help.code).toBe(0);
+    expect(help.out).toContain("thinktwice check [--assess] '<command>'");
+    expect((await cli([])).code).toBe(2);
+    expect((await cli(["frobnicate"])).code).toBe(2);
+  });
+
+  test("no configuration", async () => {
+    const r = await cli(["rules"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("thinktwice: no configuration");
+    expect(r.err).toContain("try `thinktwice init`");
+  });
+
+  test("a broken configuration", async () => {
+    const ctx = context();
+    const path = writeConfig(ctx, { rules: [{ id: "x" }] });
+    const r = await cli(["selftest"], ctx);
+    expect(r.code).toBe(1);
+    expect(r.err).toBe(`thinktwice: ${path}: rule 'x' needs a 'why'`);
+  });
+});
+
+describe("check", () => {
+  test("the decision and the reason", async () => {
+    const ctx = withRules();
+    const r = await cli(["check", "zfs destroy tank/old"], ctx);
+    expect(r.code).toBe(0);
+    expect(r.out).toStartWith("deny  (rules: zfs-destroy)\n\nthinktwice: this command was stopped.");
+    expect((await cli(["check", "ls -la"], ctx)).out).toBe("allow  (rules: none)");
+    const acked = await cli(["check", "# ack:zfs-destroy the user approved deleting tank/old\nzfs destroy tank/old"], ctx);
+    expect(acked.out).toBe("allow  (rules: zfs-destroy; acknowledged: zfs-destroy)");
+  });
+
+  test("usage", async () => {
+    expect((await cli(["check"], withRules())).code).toBe(2);
+    expect((await cli(["check", "a", "b"], withRules())).err).toBe("usage: thinktwice check [--assess] '<command>'");
+  });
+
+  test("a handler is asked only with --assess", async () => {
+    const ctx = withRules([{ ...RULES[1], action: "damage" }], {
+      handlers: { damage: { type: "http", url: `http://127.0.0.1:${judge.port}/`, cache: 0 } },
+    });
+    asked = 0;
+    const dry = await cli(["check", "ssh db1 reboot"], ctx);
+    expect(asked).toBe(0);
+    expect(dry.out).toStartWith("deny  (rules: reboot)");
+    expect(dry.out).toContain("Assessment (damage): not asked; `thinktwice check --assess` calls the handler.");
+    const live = await cli(["check", "--assess", "ssh db1 reboot"], ctx);
+    expect(asked).toBe(1);
+    expect(live.out).toContain("⛔ [reboot] refused by damage");
+    expect(live.out).toContain("Assessment (damage): db1 serves production.");
+  });
+});
+
+describe("rules", () => {
+  test("files, rules with their action, handlers, problems", async () => {
+    const ctx = context();
+    const user = writeConfig(ctx, { rules: [RULES[0]], handlers: { judge: { type: "mcp", server: "local", tool: "assess" } } }, "user");
+    const project = writeConfig(ctx, { rules: [RULES[2], { ...RULES[1], action: "nobody" }] });
+    const r = await cli(["rules"], ctx);
+    expect(r.code).toBe(0);
+    expect(r.out.split("\n")).toEqual([
+      `# ${user}`,
+      `# ${project}`,
+      "zfs-destroy  ack       Deletes data for good.",
+      "rm-rf-root   block     Deletes the root file system.",
+      "reboot       nobody    Interrupts services.",
+      "# handler judge: mcp local tool assess",
+      "! [reboot] action 'nobody' is neither ack, block, ask nor a configured handler",
+    ]);
+  });
+});
+
+describe("selftest", () => {
+  test("the starter rules in examples/ hold", async () => {
+    const r = await cli(["selftest"], context(), { THINKTWICE_CONFIG: EXAMPLES });
+    expect(r).toEqual({ code: 0, out: "thinktwice: 8 rules, all examples hold", err: "" });
+  });
+
+  test("a failing example, a rule without one, a problem", async () => {
+    const ctx = withRules([{ ...RULES[0], examples: { hit: ["zpool status"] } }, { ...RULES[1], action: "nobody" }]);
+    const r = await cli(["selftest"], ctx);
+    expect(r.code).toBe(1);
+    expect(r.out.split("\n")).toEqual([
+      "[zfs-destroy] should match, does not: zpool status",
+      "[reboot] action 'nobody' is neither ack, block, ask nor a configured handler",
+      "no 'hit' example: reboot",
+    ]);
+  });
+});
+
+describe("init", () => {
+  test("writes the starter rules into the project, once", async () => {
+    const ctx = context();
+    const target = join(ctx.project, ".claude", "thinktwice.json");
+    const r = await cli(["init"], ctx);
+    expect(r.code).toBe(0);
+    expect(r.out).toStartWith(`wrote ${target}`);
+    expect(readFileSync(target, "utf8")).toBe(readFileSync(EXAMPLES, "utf8"));
+    const again = await cli(["init"], ctx);
+    expect(again.code).toBe(1);
+    expect(again.err).toBe(`thinktwice: ${target} exists, left as it is`);
+    expect((await cli(["selftest"], ctx)).code).toBe(0);
+  });
+
+  test("--user writes into the Claude directory, CLAUDE_CONFIG_DIR included", async () => {
+    const ctx = context();
+    expect((await cli(["init", "--user"], ctx)).out).toStartWith(`wrote ${join(ctx.home, ".claude", "thinktwice.json")}`);
+    const dir = join(tmp(), "claude");
+    const r = await cli(["init", "--user"], context(), { CLAUDE_CONFIG_DIR: dir });
+    expect(r.out).toStartWith(`wrote ${join(dir, "thinktwice.json")}`);
+  });
+});
+
+describe("log", () => {
+  test("the last entries, -n picks how many, broken lines are passed over", async () => {
+    const ctx = context();
+    const entry = (n: number, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({ ts: `2026-12-01T10:00:0${n}.000Z`, event: "denied", rules: ["reboot"], acks: {}, command: `reboot ${n}`, ...extra });
+    writeFileSync(
+      ctx.env.THINKTWICE_LOG!,
+      [entry(1), "{broken", entry(2, { event: "acked", rules: ["a", "b"], acks: { a: "approved by the user" }, command: "# ack:a approved by the user\nreboot 2" })].join("\n") + "\n",
+    );
+    const all = await cli(["log"], ctx);
+    expect(all.out.split("\n")).toEqual([
+      "2026-12-01T10:00:01.000Z  denied   reboot",
+      "    reboot 1",
+      "2026-12-01T10:00:02.000Z  acked    a,b  [a: approved by the user]",
+      "    reboot 2",
+    ]);
+    expect((await cli(["log", "-n", "1"], ctx)).out).toBe(all.out.split("\n").slice(2).join("\n"));
+  });
+
+  test("no log yet", async () => {
+    expect(await cli(["log"])).toEqual({ code: 0, out: "", err: "" });
+  });
+});
