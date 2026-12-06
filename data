@@ -1,0 +1,34 @@
+---
+class: standard
+completed: 2026-12-06T19:01:54Z
+created: 2026-12-06T18:16:38Z
+id: 10
+priority: high
+started: 2026-12-06T19:01:54Z
+status: done
+tags:
+- handlers
+- bug
+title: 'Cache-Schluessel: erneut gesendeter Befehl mit # ack: trifft den Verdikt nicht'
+updated: 2026-12-06T19:02:00Z
+---
+
+Befund aus dem Review von k3: stripAcks (src/core.ts:110-112) laesst den Zeilenumbruch stehen, '# ack:... \naaa' wird zu '\naaa' statt 'aaa'. Der Cache-Schluessel (src/handlers.ts:174) unterscheidet sich, der Handler wird beim Resend erneut gefragt (zwei Cache-Dateien beobachtet) und kann anders antworten. Erwartet: gleicher Schluessel ohne ack-Zeilen und deren Whitespace; Test zuerst.
+
+2026-12-06 18:17 Schritt 1: fehlschlagender Test (thinktwice-test-writer).
+
+2026-12-06 18:18 Tests added in test/handlers.test.ts (describe 'verdict cache across an acknowledged resend', 9 tests, evaluate()+assess against Bun.serve): 7 fail (key differs after ack lines), 2 guards pass (differing content; other comments). Worker: make stripAcks consume the ack line's whole line incl. its newline and same-line leading space, so the key is unchanged. Not committed.
+
+2026-12-06 18:18 Schritt 1 fertig: 9 Tests in test/handlers.test.ts, 7 rot aus dem richtigen Grund. Schritt 2: Fix durch thinktwice-worker.
+
+2026-12-06 18:22 Worker: stripAcks (src/core.ts) now walks the ACK_RE matches: an ack alone on its line goes with that line's break (\n or \r\n; on the last line the break before it), an ack after a command goes with the blanks before it and the line's break stays. Strips nothing parseAcks does not read as an ack; parseAcks unchanged. Safety tests added in test/core.test.ts (describe 'ack lines in the checked text', 13 tests), the two merge tests checked red against a variant that eats the break. Existing test core.test.ts 'the rules of one handler go to it...' pinned the old text '\nzfs destroy...' and was updated to 'zfs destroy...'. typecheck 0; bun test: 185 pass, 1 fail.
+
+2026-12-06 18:22 Also found (pre-existing, not on this card): ACK_RE matches inside quotes and eats the rest of the line as the reason, and stripAcks removes it from the checked text: 'echo "#ack:x y"; zfs destroy rpool/x' is checked as 'echo "' and the zfs-destroy rule never sees it (verified before and after this change). Bypass of every rule by an agent.
+
+2026-12-06 18:23 Test 'two ack lines...' fixed: dropped the command's own trailing newline (checkedText is not trimmed). Full suite result noted in report.
+
+2026-12-06 18:54 Done: stripAcks (src/core.ts) walks the ACK_RE matches; an ack alone on its line goes with its line break (LF/CRLF; last line: the break before it), an ack after a command goes with the blanks before it and the line's break stays, so no two commands merge. parseAcks unchanged; handler payload and log use the raw command (unchanged); rule matching, selftest and the cache key see the new checked text. Tests: test/core.test.ts describe 'ack lines in the checked text' (13, incl. two merge-safety tests for a commands and a pattern rule, verified red against a break-eating variant); existing core test 'the rules of one handler go to it...' updated to the new text. Option (a) for the trailing-newline test. Check on linux-x64, Bun 1.4.5: typecheck 0, bun test ./test/ 186 pass 0 fail (re-run after build), build ok, dist/ rebuilt, not committed. Quoted-ack bypass is k12.
+
+2026-12-06 19:00 Review (thinktwice-reviewer): READY. Check on linux-x64 (Debian, kernel 6.12), Bun 1.4.5 from the starter slot: typecheck 0, bun test ./test/ 186 pass 0 fail, build ok; dist/hook.js and dist/cli.js sha256 identical before and after the rebuild, so committed dist/ matches src/. Red-green verified in a scratch copy: the 7 cache tests and 9 checkedText tests fail on the HEAD stripAcks; a variant where an inline ack eats its line break fails 4 tests incl. both merge-safety tests. No merge of two commands found (CRLF, indented, last-line, inline-then-own-line cases). Quoted-ack bug (k12) not made worse: same checked text hidden before and after for inline and own-line quoted acks. Observation, safe side: 'EOF # ack:x ...' now ends a data heredoc in the checked text where bash would not, so later lines get checked (false positive only). Changes entry for the user-visible cache fix is still to be written by the release-manager.
+
+Committed as 0aa3b97 (not pushed).
