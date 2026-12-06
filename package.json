@@ -19,7 +19,7 @@
     "test": "bun test ./test/"
   },
   "devDependencies": {
-    "@getty/agent-bun-runtime": "0.2.1",
+    "@getty/agent-bun-runtime": "0.3.1",
     "@types/bun": "1.4.5",
     "typescript": "7.0.2"
   }

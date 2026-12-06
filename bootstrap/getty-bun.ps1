@@ -8,10 +8,10 @@
 #     ensure                        install the pinned Bun if missing
 #     status                        one JSON object on stdout
 #
-# Contract: bootstrap/README.md and docs/plan.md in getty-bun; behavior and exit codes are
-# those of getty-bun.sh. stdout belongs to the entry; every starter failure is one
-# "getty-bun: " line on stderr and exit 1. Keep this file pure ASCII with LF line endings:
-# Windows PowerShell 5.1 reads a file without BOM in the ANSI code page.
+# Contract: bootstrap/README.md and docs/plan.md in Getty/agent-bun-runtime; behavior and
+# exit codes are those of getty-bun.sh. stdout belongs to the entry; every starter failure
+# is one "getty-bun: " line on stderr and exit 1. Keep this file pure ASCII with LF line
+# endings: Windows PowerShell 5.1 reads a file without BOM in the ANSI code page.
 #
 # >>> getty-bun pin: generated, do not edit >>>
 # version 1.4.5
@@ -848,6 +848,22 @@ function Invoke-GettyBun([string]$ScriptPath, [string[]]$Argv) {
     # (Path and PATH under MSYS or Cygwin). [NullString]::Value, not $null: PowerShell hands
     # $null to a string parameter as "", and from .NET 9 on (pwsh 7.5+) "" keeps an empty
     # variable instead of deleting it (an empty BUN_INSPECT_PRELOAD is a preload of "").
+    # The user's values are kept first (docs/adr/0014): each variable below that is set, and
+    # BUN_RUNTIME_TRANSPILER_CACHE_PATH, goes to GETTY_BUN_ORIG_<name>, marked by
+    # GETTY_BUN_ENV_SAVED=1, so a target the entry starts later gets them back (the SDK's
+    # restoreUserEnv). Only the outermost starter saves: with the marker set (a nested starter,
+    # the Git Bash forwarding from getty-bun.sh) the values seen here are the cleaned ones.
+    # Windows cannot tell an empty variable from an unset one before pwsh 7.5, so an empty
+    # value is not kept there.
+    if ($null -eq [Environment]::GetEnvironmentVariable('GETTY_BUN_ENV_SAVED')) {
+        foreach ($name in @('BUN_OPTIONS', 'BUN_INSPECT_PRELOAD', 'BUN_INSPECT',
+                'BUN_INSPECT_CONNECT_TO', 'NODE_PATH', 'NODE_COMPILE_CACHE', 'BUN_INTERNAL_WEBVIEW_HOST',
+                'BUN_RUNTIME_TRANSPILER_CACHE_PATH')) {
+            $value = [Environment]::GetEnvironmentVariable($name)
+            if ($null -ne $value) { [Environment]::SetEnvironmentVariable('GETTY_BUN_ORIG_' + $name, $value) }
+        }
+        [Environment]::SetEnvironmentVariable('GETTY_BUN_ENV_SAVED', '1')
+    }
     foreach ($name in @('BUN_OPTIONS', 'BUN_INSPECT_PRELOAD', 'BUN_INSPECT',
             'BUN_INSPECT_CONNECT_TO', 'NODE_PATH', 'NODE_COMPILE_CACHE', 'BUN_INTERNAL_WEBVIEW_HOST')) {
         [Environment]::SetEnvironmentVariable($name, [NullString]::Value)

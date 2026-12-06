@@ -39,12 +39,9 @@ rebuild as a plugin on getty-bun, with handlers added.
 
 ## Decisions taken
 
-- SDK pin `@getty/agent-bun-runtime` 0.2.1, the upcoming release (branch `next-0.2.1`,
-  not on npm yet; npm has 0.2.0). `node_modules` holds a tarball packed from that branch.
-  No `bun.lock` yet: write it with `bun install` once 0.2.1 is published, then commit it.
-  `.claude/skilletor.json` names `ref: v0.2.1`, which resolves after the tag exists.
-- Starters: copied from agent-bun-runtime `bootstrap/` (pin 1.4.5, no platforms line;
-  identical in v0.2.0 and `next-0.2.1`).
+- SDK pin `@getty/agent-bun-runtime` 0.3.1 exactly, from npm, with `bun.lock`;
+  `.claude/skilletor.json` names `ref: v0.3.1` (k1, 2026-12-06).
+- Starters: rendered from agent-bun-runtime v0.3.1 (pin 1.4.5, no platforms line).
 - Hook line: the `.cmd` polyglot with `run`, timeout 600. The handler timeout is capped
   at 100 s.
 - Handlers and MCP server names may come from the project (`.claude/thinktwice.json`,
@@ -75,13 +72,13 @@ No work on the homelab or pikachu remains (Getty, 2026-12-06).
    first and runs on the rebuilt `dist/`.
 4. Codex: the entry already takes `codex` (an `ask` becomes a deny there); manifest, hook
    file and marketplace entry are missing.
-5. Publish: GitHub `Getty/thinktwice` (public), entry in `~/dev/marketplace`
-   (`.claude-plugin/marketplace.json`, README table and install lines), after
-   agent-bun-runtime 0.2.1 is released.
+5. Publish: `Getty/thinktwice` is public since 2026-12-06; the entry in `~/dev/marketplace`
+   (`.claude-plugin/marketplace.json`, README table and install lines) follows the first
+   tag, on the hub card agent-developer k17.
 
 ## When every point is done
 
 Delete this file, drop the line "Open work and state: `docs/handoff.md`." from
 `CLAUDE.md`, and clean up: leftovers in the repo (stale notes, unused files), local
-`node_modules` tarball once 0.2.1 is on npm, nothing left in `/tmp`. Getty asked for this
+nothing left in `/tmp`. Getty asked for this
 on 2026-12-02.
