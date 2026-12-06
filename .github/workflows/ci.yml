@@ -1,0 +1,125 @@
+# The check of CLAUDE.md on the Bun the starter pins, on Linux and macOS (k2):
+# the starter's ensure, frozen install, typecheck, build, the suite, dist/ against the
+# rebuild, the committed starters against a fresh render, and the pins.
+#
+# No setup-bun action: every step runs the Bun that bootstrap/getty-bun.sh installs, the
+# one package.json gettyBun.bunVersion pins. test/entry.test.ts runs the committed dist/
+# through that starter, in ~/.getty, so the ensure comes first.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request replaces its check. Every other run has a group of its own,
+  # since a queued run in a shared group is cancelled by a newer one, cancel-in-progress or not.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # skilletor 0.11.0 ("Stamp 0.11.0"); that release has no git tag, so the commit.
+  SKILLETOR_COMMIT: a0aebe0f07caa152c17caea1fb415fb281f0362c
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tools
+        # The starter needs unzip (or bsdtar) and a downloader; the checks need jq and git.
+        run: |
+          uname -a
+          git --version
+          jq --version
+          command -v unzip
+          command -v curl
+
+      - name: Cache the Bun slot
+        # Keyed on the starter, whose pin block holds the Bun version and its hashes.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.getty/runtimes
+          key: getty-bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/getty-bun.sh') }}
+
+      - name: Bun from the starter
+        run: |
+          sh bootstrap/getty-bun.sh ensure
+          status=$(sh bootstrap/getty-bun.sh status)
+          echo "$status"
+          test "$(printf '%s' "$status" | jq -r .state)" = ready
+          bun="$(printf '%s' "$status" | jq -r .slot)/bin/bun"
+          "$bun" --version
+          echo "BUN=$bun" >> "$GITHUB_ENV"
+
+      - name: Install
+        run: '"$BUN" install --frozen-lockfile'
+
+      - name: Typecheck
+        run: '"$BUN" run typecheck'
+
+      - name: Build
+        # From an empty dist/, so that a committed file the build no longer writes shows up
+        # in the dist/ check as deleted.
+        run: |
+          rm -rf dist
+          "$BUN" run build
+
+      - name: Test
+        # On the rebuilt dist/, which the next step holds equal to the committed one.
+        run: '"$BUN" test ./test/'
+
+      - name: dist/ is the build of src/
+        run: |
+          changed=$(git status --porcelain --untracked-files=all -- dist/)
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            git diff --stat -- dist/
+            echo "dist/ differs from the rebuild: rebuild it and commit dist/" >&2
+            exit 1
+          fi
+
+      - name: Starters equal a fresh render
+        # Skill getty-bun-install, "Check the copy in CI": skilletor renders the skill at the
+        # ref of .claude/skilletor.json with vars.bun_version; the committed starters must
+        # equal that render. A fresh runner has no harness, hence the user-config line.
+        run: |
+          git clone --quiet https://github.com/Getty/skilletor.git "$RUNNER_TEMP/skilletor"
+          git -C "$RUNNER_TEMP/skilletor" checkout --quiet "$SKILLETOR_COMMIT"
+          sh "$RUNNER_TEMP/skilletor/install.sh" --no-plugin --bin-dir "$RUNNER_TEMP/bin"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          mkdir -p ~/.claude && { [ -e ~/.claude/skilletor.json ] || echo '{"targets":["claude"]}' > ~/.claude/skilletor.json; }
+          skilletor trust agent-bun-runtime
+          skilletor sync --scope project
+          cmp bootstrap/getty-bun.sh  .claude/skills/getty-bun-install/bootstrap/getty-bun.sh
+          cmp bootstrap/getty-bun.ps1 .claude/skills/getty-bun-install/bootstrap/getty-bun.ps1
+          cmp bootstrap/getty-bun.cmd .claude/skills/getty-bun-install/bootstrap/getty-bun.cmd
+          test "$(git check-attr eol bootstrap/getty-bun.cmd | sed 's/.*: //')" = lf
+          grep -qx "# version $(jq -r .gettyBun.bunVersion package.json)" bootstrap/getty-bun.sh
+          p=$(jq -r '.gettyBun.platforms // empty | join(" ")' package.json)
+          if [ -n "$p" ]; then grep -qx "# platforms $p" bootstrap/getty-bun.sh
+          elif grep -q '^# platforms ' bootstrap/getty-bun.sh; then echo 'platforms line without gettyBun.platforms' >&2; exit 1; fi
+
+      - name: Pins
+        # The SDK, the starters and agent-bun-runtime's ref in .claude/skilletor.json move
+        # together; the Bun pin is one version in package.json, skilletor.json and the starter;
+        # gettyBun is checked against requirement.schema.json of the skill getty-bun-integration
+        # that the step before rendered at that ref.
+        run: sh .github/scripts/check-pins.sh
