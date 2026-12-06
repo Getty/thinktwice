@@ -57,6 +57,9 @@ rebuild as a plugin on getty-bun, with handlers added.
 
 ## Open
 
+These points are karr cards now (`karr board`); the list keeps their background.
+No work on the homelab or pikachu remains (Getty, 2026-12-06).
+
 1. Live check of an MCP handler against a real server (the hub's MCP hub on
    `127.0.0.1:3081`) and of an HTTP handler against an OpenAI-compatible endpoint.
    Open question for the latter: with `reasonPath` the value found is taken as text, so a
@@ -75,8 +78,6 @@ rebuild as a plugin on getty-bun, with handlers added.
 5. Publish: GitHub `Getty/thinktwice` (public), entry in `~/dev/marketplace`
    (`.claude-plugin/marketplace.json`, README table and install lines), after
    agent-bun-runtime 0.2.1 is released.
-6. Then: move `~/homelab` on pikachu from `tools/think-twice` to the plugin
-   (`.claude/think-twice.json` becomes `.claude/thinktwice.json`; `level` is still read).
 
 ## When every point is done
 

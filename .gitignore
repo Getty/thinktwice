@@ -6,5 +6,10 @@ node_modules/
 /.claude/worktrees/
 
 # skilletor renders these from .claude/skilletor.json
-/.claude/skills/
+/.claude/skills/*
+!/.claude/skills/thinktwice-core/
 /.claude/skilletor.lock.json
+
+# karr materialized task view -- never commit
+/tasks/
+/config.yml
