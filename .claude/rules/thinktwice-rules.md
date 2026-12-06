@@ -29,7 +29,8 @@ is the check; a card is done only on a passing run with an unchanged `dist/` aft
 because `dist/` is committed and `test/entry.test.ts` tests the committed build. Before
 assignment and review, look up every touched or planned path in `OWNERS` (the longest matching
 path wins); unknown ownership is fixed in `OWNERS` first. `thinktwice-release-manager` writes
-every commit and marks cards done; pushes and tags wait for the user's word.
+every commit and marks cards done. The main agent pushes reviewed commits to `origin main`
+without asking (Getty, 2026-12-06); tags and releases wait for the user's word.
 
 ## Board
 
@@ -63,9 +64,12 @@ entries in as cards (`publish-gate`).
 
 - Never the real `~/.claude`, `~/.getty` or `~/.codex` in tests or live runs: a temporary
   `HOME`, `GETTY_HOME`, `CODEX_HOME`, since a broken hook there stops every Bash command of
-  the user's own sessions.
+  the user's own sessions. A headless Claude Code run cannot log in from a temporary `HOME`:
+  it may use the real one for the login only, with `--plugin-dir`, `--setting-sources
+  project`, `--no-session-persistence`, a temporary `GETTY_HOME` and `THINKTWICE_STATE`;
+  nothing installed or configured there.
 - `bootstrap/` is rendered from agent-bun-runtime at a tag, never edited by hand; the SDK
   pin, the starters and the `agent-bun-runtime` ref in `.claude/skilletor.json` move together.
 - CI runs on platforms this machine lacks (macOS): every report names the platforms that ran.
-- A push to `main` reaches users once the plugin is in the `getty` marketplace: no push
-  without the user's word, also for a small fix.
+- A push to `main` reaches users once the plugin is in the `getty` marketplace: push only
+  reviewed commits with a green check, also for a small fix.
