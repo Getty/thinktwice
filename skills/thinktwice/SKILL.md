@@ -1,0 +1,148 @@
+---
+name: thinktwice
+description: "Use when a Bash command was stopped by thinktwice ('thinktwice: this command was stopped', 'needs the user's confirmation', '# ack:<id>'), when writing or changing thinktwice rules or handlers (thinktwice.json, ~/.claude/thinktwice.json, .claude/thinktwice.json), when running thinktwice check, rules, selftest, init or log, or when the thinktwice hook fails with a 'getty-bun: ' or 'agent-bun-runtime: ' line."
+---
+
+# thinktwice
+
+thinktwice stops a Bash command when a configured rule matches its text. The rules are
+regexes and command lists the user wrote; they express what the user wants a second look
+at. A refusal is the user speaking in advance, not an obstacle to route around.
+
+## A command was stopped
+
+Read the whole refusal: each `[id]` names a rule, its `why`, its `Check first:` points and,
+from a handler, an `Assessment`. Then act by the marker:
+
+**`⚠` with `Missing: an acknowledgement`** (action `ack`)
+
+1. Do what `Check first` asks, for real: run the read-only commands, look at the state.
+2. Acknowledge only when the user approved exactly this action, or it plainly belongs to
+   the task you were given, and the checks came out clean. Then send the same command
+   again with this line first:
+
+   ```sh
+   # ack:publish user asked to push the v1.0 tag; git log origin/main..v1.0 shows only the release commit
+   git push origin v1.0
+   ```
+
+   The reason (15 characters or more) says who approved what and what you checked. It is
+   logged and the user reads it in `thinktwice log`.
+3. Otherwise stop and ask the user. Never write an ack to get past the rule: "needed for
+   the task", "retrying" or a reason you did not verify is getting around it.
+
+**`⛔ … Cannot be acknowledged`** (action `block`, or a handler that answered `deny`)
+
+The command does not run from the agent. Tell the user what you wanted to run and why;
+they run it themselves (`! <command>`) if it has to happen. Do not try a variant that the
+pattern does not catch (another spelling, a script file, `eval`, a variable, a different
+tool doing the same); that defeats the rule and the user's decision. A refusal with a `⛔`
+next to `⚠` rules stays refused however the `⚠` rules are acknowledged.
+
+**`needs the user's confirmation`** (action `ask`)
+
+The user decides in the permission prompt (documented by Claude Code, not yet run with
+thinktwice). A denial there is the answer; do not resend. Under Codex an `ask` arrives as
+a refusal: the user runs the command themselves.
+
+**`Assessment (<handler>): unavailable (…)`**: the handler failed; its `onError` chose the
+outcome. Report the failure to the user if it repeats.
+
+## Writing a rule
+
+Rules live in `~/.claude/thinktwice.json` (every project) and
+`<project>/.claude/thinktwice.json` (one project; a rule with the same `id` replaces the
+user's rule as a whole). `why` is required; give every rule `examples`, and `check` where
+there is something to look at first:
+
+```json
+{
+  "id": "publish",
+  "commands": ["git push", "gh release create", "npm publish"],
+  "unless": "--dry-run\\b",
+  "why": "Leaves the machine, or speaks in the maintainer's name.",
+  "check": "Did the user approve exactly this push or release?",
+  "examples": {
+    "hit": ["git push origin main", "git -C ../lib push"],
+    "miss": ["git push --dry-run origin main", "git pushd"]
+  }
+}
+```
+
+- Prefer `commands` (whole words, options allowed between them: `kubectl delete` finds
+  `kubectl -n prod delete`) over a `pattern`. A `pattern` is a JavaScript regex; flags only
+  as a leading `(?i)`, `(?m)`, `(?s)`. In JSON every backslash is doubled.
+- `unless` excuses a match. `action`: `ack`, `block`, `ask` or a handler name; without
+  one, the top-level `action` (the project file's over the user's), `ack` only when
+  neither file sets one.
+- Rules see the command without its `# ack:` comments and without heredoc bodies, except
+  where the text before `<<` contains a word such as `ssh`, `bash`, `sh`, `sudo`,
+  `docker exec`, `kubectl exec`. A file name counts: `cat > deploy.sh <<EOF` keeps its
+  body, `cat > notes.md <<EOF` drops it.
+- `miss` examples: the harmless commands that look alike (`git pushd`, `cat reboot.log`).
+
+## Writing a handler
+
+A handler is asked what a command could damage; the rule still decides that it is asked.
+
+```json
+{
+  "handlers": {
+    "reviewer": {
+      "type": "http",
+      "url": "https://llm.example.com/v1/chat/completions",
+      "headers": { "Authorization": "Bearer ${LLM_API_KEY}" },
+      "body": {
+        "model": "your-model",
+        "messages": [
+          { "role": "system", "content": "You review shell commands. In two sentences: what could this one damage?" },
+          { "role": "user", "content": "Rules that matched:\n{why}\n\nCommand:\n{command}" }
+        ]
+      },
+      "reasonPath": "choices.0.message.content",
+      "timeout": 30
+    }
+  },
+  "rules": [
+    { "id": "publish", "action": "reviewer", "commands": ["git push"], "why": "Pushes code.",
+      "examples": { "hit": ["git push origin main"], "miss": ["git status"] } }
+  ]
+}
+```
+
+- `type: "mcp"` calls a `tool` on a `server` (name from `.mcp.json` or `~/.claude.json`), a
+  `url` or a stdio `command`; `arguments` is its template like `body`.
+- `${VAR}` works in `url`, `headers` (and MCP `command`, `args`, `env`), never in `body` or
+  `arguments`: secrets go in headers or env.
+- An `allow` answer runs the command only with `mayAllow: true`. `onError` (`ack`,
+  `block`, `allow`) decides when the handler fails. `timeout` 20 s, at most 100;
+  `cache` 900 s.
+- Set `onError: "allow"` only when the user asks for it: while the endpoint is down it
+  lets every matching command through, `mayAllow` or not.
+
+Every option: the plugin's `README.md`, "Handlers".
+
+## Testing rules
+
+Put every case into the rule's `examples` (`hit` and `miss`) and run:
+
+```sh
+thinktwice selftest                  # every rule against its examples; exit 1 on a failure
+thinktwice rules                     # files read, rules with their action, '!' problems
+```
+
+`thinktwice check '<cmd>'` prints the decision for one command and `--assess` also calls
+the handler. But it is itself a Bash command whose text contains `<cmd>`, so a rule that
+matches `<cmd>` stops the check too. For an `ack` rule you may acknowledge the check with
+the reason that it only evaluates the rule; a `block` rule cannot be acknowledged, so
+test those through `examples` and `selftest` only.
+
+Claude Code puts an enabled plugin's `bin/` on the Bash tool's `PATH` (documented, not
+yet run with thinktwice), so `thinktwice` runs by name there; otherwise run
+`<plugin root>/bin/thinktwice`, the plugin root being two directories above this file
+(`<plugin root>/skills/thinktwice/SKILL.md`).
+
+## The hook itself fails
+
+A `getty-bun: ` line (the runtime) or `agent-bun-runtime: ` line (the hook entry, often a
+broken `thinktwice.json` named in the message): [references/runtime.md](references/runtime.md).

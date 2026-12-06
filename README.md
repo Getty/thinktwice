@@ -1,0 +1,371 @@
+# thinktwice
+
+A pause before risky shell commands, for Claude Code. thinktwice is a `PreToolUse` hook
+on the Bash tool: when one of your rules matches the text of a command, the command is
+stopped and the agent reads why. Claude Code documents a hook's refusal as binding in
+every permission mode, bypass included (not yet run with thinktwice).
+
+- **Your rules decide, not a model.** A rule is a regex or a list of commands. Whether a
+  command is stopped is decided by matching its text, nothing else.
+- **A model may only assess.** A rule can hand the command to a handler (an HTTPS endpoint
+  or an MCP tool) that says what the damage could be. Its answer is shown with the
+  refusal; it lets a command through only when you allow that with `mayAllow`.
+- **It is no sandbox.** It reads command text. A command that does the same thing in a
+  way none of your rules matches runs.
+
+```
+thinktwice: this command was stopped. Think first, then acknowledge.
+
+⚠ [publish] Leaves the machine, or speaks in the maintainer's name.
+   Check first: Did the user approve exactly this push, release or comment?
+
+Missing: an acknowledgement. If the user approved this action, or it clearly belongs to the task, and you checked the points above, send the same command again with this first line:
+
+    # ack:publish <reason: who approved what, what you checked>
+
+If the action is NOT approved: do not acknowledge, ask the user.
+```
+
+## Install
+
+Getty's marketplace carries thinktwice from release 0.11.0 on. In Claude Code:
+
+```
+/plugin marketplace add https://github.com/Getty/marketplace.git
+/plugin install thinktwice@getty
+```
+
+Then start a new session. Before the marketplace entry is there, or to try a checkout:
+`claude --plugin-dir /path/to/thinktwice`.
+
+Without a configuration file thinktwice does nothing. Write the starter rules
+([`examples/thinktwice.json`](examples/thinktwice.json)) and test them:
+
+```sh
+thinktwice init --user      # ~/.claude/thinktwice.json; without --user: <project>/.claude/thinktwice.json
+thinktwice selftest
+```
+
+The command is `<plugin>/bin/thinktwice`. Claude Code puts an enabled plugin's `bin/` on the
+Bash tool's `PATH` (documented; not yet run with thinktwice), so a session calls it as
+`thinktwice`.
+
+### The runtime
+
+thinktwice runs on [Bun](https://bun.sh) through getty-bun, the runtime Getty's plugins
+share; you need no Bun, Node.js or Python of your own. The plugin carries the getty-bun
+starters (`bootstrap/getty-bun.*`), pinned to one exact Bun version. The first Bash
+command after the install waits while the starter downloads that Bun, checks it against the
+pinned SHA256 and installs it into `~/.getty/runtimes/bun/` (`$GETTY_HOME/runtimes/bun/`);
+later commands find it there and need no network. Nothing is put on `PATH` and no shell
+file is changed.
+
+What the install needs (Linux, macOS):
+
+- `curl` or GNU `wget` (not BusyBox's);
+- to unpack: Info-ZIP `unzip`, `bsdtar` or a `python3` with `zipfile` (Debian's
+  `python3-minimal` is not enough). Without one, on Debian and Ubuntu, and as a user other
+  than root on Fedora and the RHEL family, the starter fetches the distribution's `unzip`
+  package for the install itself, without root;
+- `sha256sum` or `shasum`, `mktemp`, and `flock` (util-linux) on Linux or the system `perl`
+  on macOS.
+
+A missing tool fails the install with one `getty-bun: ` line that names it; for the
+download tool and the unpacker the line ends with the package command to run, but only
+on the Linux families the starter knows from `/etc/os-release` (apt, dnf or yum, zypper,
+pacman, apk); elsewhere, macOS included, it names the tool only. Where `/bin/sh` is dash
+(Debian, Ubuntu), the hook line also needs `bash`, `xargs` and `/proc`.
+
+Until that install has worked, commands are **not** checked: if the download fails
+(offline, a blocked GitHub), the hook ends with one `getty-bun: ` line and exit 1. Claude
+Code documents that as a non-blocking error: a `hook error` notice, and the command runs
+(not yet run with thinktwice). The next Bash command tries again. To download from a mirror of
+Bun's release archives, set `GETTY_BUN_MIRROR` to its base URL; the pinned SHA256 still
+decides. `sh <plugin>/bootstrap/getty-bun.sh status` prints the runtime's state, `ensure`
+installs it by hand.
+
+The hook line is built for Linux, macOS and Windows (the getty-bun starters). What has run
+so far, on Linux only: `dist/hook.js` through `getty-bun.sh run`, fed a `PreToolUse`
+payload recorded from Claude Code and a hand-written Codex one (`test/entry.test.ts`). The
+hook has not yet run inside a Claude Code session; that live run is still to come.
+
+## Configuration
+
+| File | Scope |
+|---|---|
+| `~/.claude/thinktwice.json` (`$CLAUDE_CONFIG_DIR/thinktwice.json`) | every project of this user |
+| `<project>/.claude/thinktwice.json` | one project |
+
+Both are read, the user's file first. A project rule replaces the user's rule with the same
+`id` as a whole (restate its `unless`, `examples` too); a project handler replaces the
+user's handler of the same name; a top-level `action` in the project file is the default
+for every rule without its own `action`, the user's rules included. `THINKTWICE_CONFIG`
+names one file to read instead of both.
+
+A broken file (bad JSON, a bad regex, a rule without `why`) stops the hook with the file
+named and exit 1, after which the command runs (see `THINKTWICE_ON_FAILURE`). Run
+`thinktwice selftest` after every edit.
+
+A project file is as trusted as the project's `.claude/settings.json`: a handler in it sends
+commands to a URL or starts a program. Read it before working in a repository you cloned.
+
+### Rules
+
+```json
+{
+  "action": "ack",
+  "rules": [
+    {
+      "id": "publish",
+      "commands": ["git push", "gh release create", "npm publish"],
+      "unless": "--dry-run\\b",
+      "why": "Leaves the machine, or speaks in the maintainer's name.",
+      "check": "Did the user approve exactly this push or release?",
+      "examples": {
+        "hit": ["git push origin main", "git -C ../lib push", "npm publish"],
+        "miss": ["git push --dry-run origin main", "git status", "git pushd"]
+      }
+    },
+    {
+      "id": "infra-destroy",
+      "action": "block",
+      "commands": ["terraform destroy", "tofu destroy"],
+      "why": "Tears down infrastructure.",
+      "examples": { "hit": ["terraform -chdir=prod destroy"], "miss": ["terraform plan"] }
+    },
+    {
+      "id": "db-drop",
+      "action": "ask",
+      "pattern": "(?i)\\bdrop\\s+(database|table)\\b|\\bdropdb\\b",
+      "why": "Drops database objects.",
+      "examples": { "hit": ["psql -c 'DROP TABLE users'", "dropdb app"], "miss": ["psql -c 'select 1'"] }
+    }
+  ]
+}
+```
+
+| Key | |
+|---|---|
+| `id` | required; letters, digits, `_`, `.`, `-`; unique within a file |
+| `why` | required; shown to the agent |
+| `commands` | a list of commands (or one string). Matches the words as whole words, with options allowed between them: `kubectl delete` also finds `kubectl -n prod delete`, `git push` also `git -C ../lib push`, not `git pushd` |
+| `pattern` | a JavaScript regex. A leading `(?i)`, `(?m)`, `(?s)` (or a mix, `(?im)`) sets flags. A rule needs `commands`, `pattern` or both; either one matching is a hit |
+| `unless` | a regex; when it matches too, the rule does not |
+| `action` | `ack`, `block`, `ask` or the name of a handler; default: the top-level `action`, else `ack` |
+| `check` | what to look at before acknowledging; shown with the refusal |
+| `examples` | `hit` and `miss`: commands the rule must and must not match, for `thinktwice selftest` |
+
+What the rules see: the whole command, minus its `# ack:` comments and minus heredoc bodies,
+except where the text before the `<<` on that line contains one of these words: `ssh`,
+`bash`, `sh`, `zsh`, `dash`, `ksh`, `fish`, `sudo`, `doas`, `su`, `chroot`, `nsenter`,
+`qm guest exec`, `pct exec`, `kubectl exec`, `docker exec`, `podman exec`. Those bodies
+are checked as commands. The words are matched as words anywhere before the `<<`, so a file
+name counts too: `cat > notes.md <<EOF` drops its body, `cat > deploy.sh <<EOF` keeps it.
+
+`level` (`think` or `block`), from thinktwice's predecessor, is still read as `action`
+(`ack` or `block`).
+
+### Actions
+
+| Action | What happens |
+|---|---|
+| `ack` | Refused once, with `why` and `check`. The agent sends the same command again with a line `# ack:<id> <reason>` (several rules: `# ack:publish,git-discard <reason>`); the reason needs at least 15 characters. Then it runs. |
+| `block` | Refused; no acknowledgement helps. The user runs it themselves (`! <command>`). |
+| `ask` | Handed to Claude Code's permission prompt, with `why` (documented by Claude Code: the user confirms; in a `-p` run, where nobody can answer, the call is denied; not yet run with thinktwice). |
+| `<handler>` | The handler's answer decides: `deny` is `block`, `ack` and `ask` as above, `allow` runs the command (only with `mayAllow`, otherwise it is `ack`). |
+
+When several rules match, `block` wins over everything, a missing acknowledgement over
+`ask`. A handler is asked once per command for all its matching rules, and not at all when a
+`block` rule matches. A rule naming a handler that is not configured needs an
+acknowledgement.
+
+```sh
+# ack:publish the user asked for this push of the v1.0 tag; checked git log origin/main..v1.0
+git push origin v1.0
+```
+
+## Handlers
+
+A handler is asked what a command could damage. It gets the command and the matching rules,
+and answers with a decision and a reason:
+
+```json
+{ "decision": "ack", "reason": "Pushes main, which deploys to production." }
+```
+
+`decision` is `ack`, `deny`, `ask` or `allow` (default `ack`). A plain-text answer is the
+reason of an `ack`. The reason is cut at 4000 characters.
+
+### `http`
+
+POSTs JSON to an HTTPS URL (plain `http://` only to `localhost`, `127.0.0.1`, `[::1]`);
+redirects are refused, any status other than 2xx is a failure. Without `body` the request is
+the payload:
+
+```json
+{
+  "thinktwice": 1,
+  "command": "git push origin main",
+  "rules": [{ "id": "publish", "why": "…", "check": "…" }],
+  "acks": {},
+  "cwd": "/home/me/app",
+  "project": "/home/me/app",
+  "session_id": "…",
+  "agent_type": null,
+  "permission_mode": "default"
+}
+```
+
+`acks` holds the acknowledgements the command already carries for these rules.
+
+A handler of your own that may clear commands:
+
+```json
+{
+  "handlers": {
+    "gate": {
+      "type": "http",
+      "url": "https://gate.example.com/assess",
+      "headers": { "Authorization": "Bearer ${GATE_TOKEN}" },
+      "mayAllow": true,
+      "onError": "block"
+    }
+  },
+  "rules": [
+    { "id": "publish", "action": "gate", "commands": ["git push"], "why": "Pushes code.",
+      "examples": { "hit": ["git push origin main"], "miss": ["git status"] } }
+  ]
+}
+```
+
+A chat-completions endpoint, with the request built by `body` and the reason taken from the
+answer by `reasonPath`:
+
+```json
+{
+  "handlers": {
+    "reviewer": {
+      "type": "http",
+      "url": "https://llm.example.com/v1/chat/completions",
+      "headers": { "Authorization": "Bearer ${LLM_API_KEY}" },
+      "body": {
+        "model": "your-model",
+        "messages": [
+          { "role": "system", "content": "You review shell commands. In two sentences: what could this one damage?" },
+          { "role": "user", "content": "Rules that matched:\n{why}\n\nCommand:\n{command}" }
+        ]
+      },
+      "reasonPath": "choices.0.message.content",
+      "timeout": 30
+    }
+  }
+}
+```
+
+With `reasonPath` and no `decisionPath` the decision is `ack`: the model's text joins the
+refusal, the agent still has to acknowledge.
+
+### `mcp`
+
+Calls one tool of an MCP server, over streamable HTTP or stdio. The server is one of:
+
+| Key | |
+|---|---|
+| `server` | a server name, looked up in `<project>/.mcp.json`, `~/.claude.json` (the project's `mcpServers` first, then the global ones), `~/.claude/.claude.json` (`$CLAUDE_CONFIG_DIR/.claude.json`), `~/.mcp.json`; `THINKTWICE_MCP_FILES` replaces that list |
+| `url`, `headers` | a streamable HTTP server (SSE-only servers and interactive OAuth logins are not supported; static headers are) |
+| `command`, `args`, `env` | a stdio server, started in the project directory; `command` is a string or a list |
+
+```json
+{
+  "handlers": {
+    "reviewer": { "type": "mcp", "server": "reviewer", "tool": "assess_command", "cache": 600 },
+    "local": {
+      "type": "mcp",
+      "command": "my-review-server",
+      "args": ["--stdio"],
+      "env": { "REVIEW_TOKEN": "${REVIEW_TOKEN}" },
+      "tool": "assess",
+      "arguments": { "command": "{command}", "context": "{why}" }
+    }
+  }
+}
+```
+
+The tool's `structuredContent` is the answer when it carries `decision` or `reason` (or
+`reasonPath`/`decisionPath` is set), else its text content. A tool result with `isError` is
+a failure.
+
+A stdio server runs on your own environment as it was before the getty-bun starter cleaned
+it for Bun (`NODE_PATH`, `BUN_OPTIONS` and the like restored, the starter's
+`GETTY_BUN_ORIG_*` copies left out), plus its `env`; `${VAR}` in its `command`, `args` and
+`env` expands against that environment. `${VAR}` in an `http` handler and in an MCP `url`
+or `headers` expands against the cleaned one, where `${NODE_PATH}` is not set.
+
+### Handler options
+
+| Key | Default | |
+|---|---|---|
+| `type` | | `http` or `mcp` |
+| `url` | | `http`: required; `mcp`: one of `server`, `url`, `command` |
+| `headers` | | request headers (`http`, `mcp` with `url`) |
+| `tool` | | `mcp`: required |
+| `body` / `arguments` | the payload | request body (`http`) or tool arguments (`mcp`), any JSON; in its strings `{command}`, `{rules}` (the ids), `{why}`, `{check}` (one line per rule), `{cwd}`, `{project}`, `{payload}` (the payload as JSON) are filled in |
+| `reasonPath`, `decisionPath` | | dot paths into a JSON answer, list indices as numbers: `choices.0.message.content` |
+| `timeout` | 20 | seconds; at most 100 |
+| `cache` | 900 | seconds a verdict is kept, keyed by session, handler name, the matching rules and the command as the rules see it (without its `# ack:` comments and the dropped heredoc bodies); `0` keeps none. Failures are not kept |
+| `onError` | `ack` | when the handler fails (timeout, HTTP error, unreadable answer, unset variable): `ack` needs an acknowledgement, `block` refuses, `allow` runs the command |
+| `mayAllow` | `false` | lets an `allow` answer run the command; without it `allow` counts as `ack` |
+
+`${VAR}` and `${VAR:-default}` are filled from the environment in `url`, `headers`, and for
+`mcp` in `command`, `args` and `env`, not in `body` or `arguments`. An unset variable without
+a default is a handler failure. Handler names follow the rule-`id` characters; `ack`,
+`block`, `ask` are taken.
+
+Test a handler with `thinktwice check --assess '<command>'`.
+
+## The `thinktwice` command
+
+```
+thinktwice check [--assess] '<command>'   the decision for one command
+thinktwice rules                          the active rules and where they come from
+thinktwice selftest                       check every rule against its examples
+thinktwice init [--user]                  write a starter thinktwice.json
+thinktwice log [-n N]                     the last refusals and acknowledgements
+thinktwice --version | -V                 the version
+thinktwice help | --help | -h             this list (no or another word: the list, exit 2)
+```
+
+- `check` prints `allow`, `deny` or `ask`, the matching rules and the refusal text. It asks
+  no handler unless `--assess` is given.
+- `rules` lists the files read, every rule with its action, the handlers, and lines starting
+  with `!` for what cannot work (an action that names no handler).
+- `selftest` runs every rule's `examples` and reports the problems `rules` marks with `!`; it
+  exits 1 on either and names the rules without a `hit` example.
+- `init` copies `examples/thinktwice.json` into the project's `.claude/` or, with `--user`,
+  the user's; it never overwrites.
+- `log` shows the last 20 entries (`-n N`) of `log.jsonl`: commands refused (`denied`), sent
+  to the prompt (`asked`), acknowledged (`acked`, with the reasons) or let through by a
+  handler (`allowed`: an `allow` answer or `onError: "allow"`).
+
+## Environment
+
+| Variable | |
+|---|---|
+| `THINKTWICE_ON_FAILURE` | `closed`: a hook that fails (a broken configuration, say) refuses the command. Default: the command runs and the error is shown. It does not cover a runtime that is not installed yet (above) |
+| `THINKTWICE_CONFIG` | one configuration file instead of the user's and the project's |
+| `THINKTWICE_MCP_FILES` | the files MCP server names are looked up in, separated like `PATH` |
+| `THINKTWICE_STATE` | the state directory (log, handler cache); default on Windows `%LOCALAPPDATA%\thinktwice`, else `$XDG_STATE_HOME/thinktwice`, else `~/.local/state/thinktwice` |
+| `THINKTWICE_LOG` | the log file; default `<state>/log.jsonl` |
+| `CLAUDE_CONFIG_DIR` | where the user's `thinktwice.json` and `.claude.json` are looked for, instead of `~/.claude` |
+
+They are read from the environment Claude Code runs in.
+
+## Codex
+
+The hook entry already serves Codex (`dist/hook.js codex`); there an `ask` becomes a refusal,
+because a Codex hook cannot ask the user, and the user runs the command themselves. The Codex
+plugin (manifest, hook file, marketplace entry) is not shipped yet.
+
+## Licence
+
+Artistic License 2.0, see [LICENSE](LICENSE).

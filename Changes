@@ -15,3 +15,6 @@ Revision history for thinktwice
     `mayAllow`.
   - `thinktwice check`, `rules`, `selftest`, `init`, `log`.
   - Runs on the getty-bun runtime (`@getty/agent-bun-runtime` 0.3.1, Bun 1.4.5).
+  - A README and a `thinktwice` skill for agents ship with the plugin: how
+    to install, write rules and handlers, and what to do when a command is
+    stopped.
