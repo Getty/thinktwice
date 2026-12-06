@@ -1,0 +1,35 @@
+---
+class: standard
+completed: 2026-12-06T19:32:50Z
+created: 2026-12-06T17:06:51Z
+depends_on:
+- 1
+id: 2
+priority: high
+started: 2026-12-06T17:07:36Z
+status: done
+tags:
+- ci
+title: CI unter Linux und macOS
+updated: 2026-12-06T19:32:50Z
+---
+
+.github/workflows/ci.yml: Starter ensure, bun install --frozen-lockfile, typecheck, test, dist/ neu bauen und git diff --exit-code, Starter per cmp gegen agent-bun-runtime am Tag, Pin-Pruefung. test/entry.test.ts braucht ensure vorher und laeuft auf dem neu gebauten dist/. Plattformen: ubuntu und macos.
+
+2026-12-06 18:10 Schritt: Workflow durch thinktwice-worker.
+
+2026-12-06 18:13 Workflow follows skill getty-bun-install section 4 (Check the copy in CI): skilletor (pinned to commit a0aebe0, 0.11.0, untagged) trust + sync, cmp against the render, check-attr, version/platforms grep. Pin check in .github/scripts/check-pins.sh. No setup-bun; BUN from starter status. Now: local verification in a scratch clone.
+
+2026-12-06 18:17 Done: .github/workflows/ci.yml (matrix ubuntu-latest, macos-latest; checkout@v7, cache@v6 for ~/.getty/runtimes keyed on hashFiles(bootstrap/getty-bun.sh); no setup-bun) and .github/scripts/check-pins.sh. Steps: tools (jq, unzip, curl), starter ensure + BUN from status .slot, bun install --frozen-lockfile, pin check (SDK exact = skilletor ref sans v and = node_modules; contractVersion 1; bunVersion = vars.bun_version = starter # version), typecheck, build, test ./test/, dist/ clean (git status --porcelain incl. untracked), starters: skill getty-bun-install section 4 recipe verbatim (skilletor install.sh --no-plugin at commit a0aebe0 = 0.11.0, untagged; trust agent-bun-runtime; sync --scope project; 3x cmp; check-attr eol lf; version/platforms grep). Verified on linux-x64 (baseline) in a fresh clone of d2d8cc1 with temp HOME, no bun on PATH: every run step exit 0, 164 pass 0 fail. Negatives: pin check exit 1 for SDK 0.3.0, ^0.3.1, ref v0.3.2, vars 1.4.4, bunVersion 1.4.6; dist step exit 1 for an unrebuilt src change and a stray dist file; cmp exit 1 on a changed .cmd; vars 9.9.9 render error -> step exit 2. Unverified until a push: GitHub Actions itself (expressions, cache, matrix), all of macOS (jq/unzip on the image, darwin-aarch64 slot, tests), actionlint not run (not installed).
+
+2026-12-06 18:22 Review: READY_WITH_NITS (actionlint+shellcheck 0 Fehler, Linux-Lauf gruen). Nachbessern: Actions auf SHA pinnen, gettyBun gegen requirement.schema.json pruefen, rm -rf dist vor Build, cancel-in-progress nur fuer PRs. Bleibt bis zum ersten gruenen GitHub-Lauf (ubuntu+macos) in review.
+
+2026-12-06 18:24 Review nits fixed (.github/ only): (1) actions pinned by SHA with version comment, checkout 3d3c42e5 # v7.0.1, cache 55cc8345 # v6.1.0, verified with git ls-remote (= tags v7/v6 too). (2) check-pins.sh validates gettyBun against requirement.schema.json of the rendered getty-bun-integration skill (cmp-equal to agent-bun-runtime v0.3.1's) with a jq implementation of the schema's keywords; an unimplemented keyword fails. Pins step moved after the starter render, which provides the schema. Fails shown (exit 1): contractVersion "1" and 2, platfroms, bunVersion 1.4.5-rc.1 / 1.04.5 / '1.4.5\n' / missing, platforms macos / duplicate / empty, schema with maxLength, schema missing; valid platforms list passes; earlier SDK/ref/vars negatives still exit 1. (3) Build step does rm -rf dist first: a planted committed dist/old.js passed the old step, now fails with ' D dist/old.js', exit 1. (4) cancel-in-progress only for pull_request. actionlint 1.7.12 (with shellcheck) and shellcheck 0.12.0 -s sh clean. Full workflow re-run in a fresh clone of d2d8cc1, temp HOME, no bun on PATH: all steps exit 0, 164 pass 0 fail. Unverified until a push: Actions itself and all of macOS.
+
+2026-12-06 19:17 Second review: READY_WITH_NITS. All four nits in: actions pinned by SHA (git ls-remote: checkout 3d3c42e5 = v7.0.1 = v7, cache 55cc8345 = v6.1.0 = v6); gettyBun checked against requirement.schema.json (rendered copy cmp-equal to agent-bun-runtime v0.3.1); rm -rf dist before build; cancel-in-progress only for pull_request. Ran on linux-x64 (Debian 13, git 2.47.3, jq 1.7), fresh clone of d2d8cc1 plus .github/, temp HOME and GETTY_HOME, no bun on PATH: ensure (slot linux-x64-baseline, Bun 1.4.5), frozen install, typecheck, rm -rf dist + build, test 164 pass 0 fail, dist check, starter render check (skilletor a0aebe0), check-pins.sh: all exit 0. actionlint 1.7.12 + shellcheck 0.12.0 clean. Negatives exit 1: check-pins for SDK ^0.3.1/0.3.0, ref v0.3.2/main, vars 1.4.4, bunVersion 1.4.6/'1.4.5\n'/v1.4.5, contractVersion "1"/2, extra key, gettyBun missing/string, platforms dup/empty/macos, starter version 1.4.6, node_modules 0.3.0, schema maxLength/broken/missing; dist check for a committed stray dist/old.js and an unrebuilt src/version.ts change; cmp for a changed .cmd; check-attr without eol=lf. Nit: ci.yml:21 comment says every push to main is checked, but a ref-scoped concurrency group still cancels a pending main run when a newer one queues (GitHub docs; not executed); group on run_id outside PRs or reword. Also found (outside k2): no gettyBun.platforms, so Windows is served via the .cmd polyglot but CI has no Windows leg. Not run: GitHub Actions itself and all of macOS. Stays in review until the first green GitHub run on ubuntu and macOS.
+
+2026-12-06 19:18 Second-review nit fixed (.github/workflows/ci.yml only): concurrency group is now ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}, so only pull request runs share a group (a new push replaces the check, cancel-in-progress unchanged); every other run (push to main, workflow_dispatch) has its own group and can no longer be cancelled while queued by a newer one. Comment rewritten to say that. Verified: actionlint 1.7.12 with shellcheck 0.11.0 (rhysd/actionlint image) on ci.yml: 0 errors, exit 0; shellcheck integration shown live by a planted SC2086 (exit 1). Not run here by instruction: build and test suite (k12 is building in this tree). Not run: GitHub Actions itself and macOS; the concurrency behaviour is per GitHub docs, not executed.
+
+2026-12-06 19:19 Commit 1cdfbf7: wartet auf den ersten GitHub-Lauf (ubuntu und macos); bleibt in review, kein Push ohne Wort des Users.
+
+Erster GitHub-Lauf gruen: run 47691755721 auf 1cdfbf7, ubuntu-latest und macos-latest, alle Schritte success, je 186 pass / 0 fail.
