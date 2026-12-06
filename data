@@ -1,0 +1,28 @@
+---
+claimed_at: 2026-12-06T18:09:33Z
+claimed_by: thinktwice
+class: standard
+completed: 2026-12-06T18:09:40Z
+created: 2026-12-06T18:02:11Z
+id: 8
+priority: medium
+started: 2026-12-06T18:03:39Z
+status: done
+tags:
+- handlers
+- runtime
+title: 'MCP-stdio-Server: Nutzer-Umgebung mit restoreUserEnv wiederherstellen'
+updated: 2026-12-06T18:09:40Z
+---
+
+Befund aus dem Review von k1: src/mcp.ts:299 startet einen stdio-MCP-Server mit der vom Starter bereinigten Umgebung ({ ...ctx.env }). Dem Server fehlen NODE_PATH, BUN_OPTIONS u.a. des Nutzers; seit 0.3.x erbt er zusaetzlich GETTY_BUN_ORIG_* und GETTY_BUN_ENV_SAVED=1 (ADR 0014). Das SDK 0.3.x exportiert restoreUserEnv(env) genau dafuer. Verhaltensaenderung: braucht Gettys Entscheidung, ob der Server die Nutzer-Umgebung bekommt.
+
+2026-12-06 18:03 Getty: ja, mit restoreUserEnv. Schritt 1: fehlschlagender Test (thinktwice-test-writer).
+
+2026-12-06 18:04 Test step: 6 tests in test/mcp.test.ts ('MCP over stdio: the user's environment') + fixture mode 'env' in test/fixtures/mcp-stdio.ts. 5 fail on current src (child gets cleaned env, GETTY_BUN_* leak, ${NODE_PATH} unset), the no-saved-state guard passes. Worker's step: restoreUserEnv(ctx.env) in src/mcp.ts connect(), expand and spawn against the restored env.
+
+2026-12-06 18:06 Done: src/mcp.ts connect() stdio path computes restoreUserEnv(ctx.env) once (SDK 0.3.1, root export), expands args and spec.env against it, spawns with { ...userEnv, ...expandedSpecEnv }. HTTP path unchanged (url/headers still against ctx.env). expandAll now takes an Env instead of a Context (module-private). dist/ rebuilt. Verified: 5 new tests red before, then typecheck ok, bun test ./test/ 164 pass 0 fail (also re-run after build, entry tests on new dist/), build ok; Bun 1.4.5, linux-x64 only. Tests unchanged.
+
+2026-12-06 18:08 Review: READY_WITH_NITS. Check 164/164, dist byte-gleich, Live-Lauf durch den Starter ok (Linux). Nits: README-Satz zu ${VAR} HTTP vs stdio (geht an k3), Changes optional, Entry-Test mit stdio-Handler (eigene Karte).
+
+2026-12-06 18:09 Committed as d2d8cc1
