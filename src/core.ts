@@ -107,8 +107,31 @@ export function parseAcks(command: string): Record<string, string> {
   return acks;
 }
 
+/**
+ * The command without its ack comments, so that an acknowledged resend is checked (and cached)
+ * as the same text. An ack alone on its line goes with that line's break; an ack after a command
+ * goes with the blanks before it, and the break that ends the line stays, so the next line's
+ * command never merges into this one. Removes nothing parseAcks() does not read as an ack.
+ */
 export function stripAcks(command: string): string {
-  return command.replace(ACK_RE, "");
+  let out = "";
+  let at = 0;
+  for (const m of command.matchAll(ACK_RE)) {
+    let start = m.index;
+    let end = start + m[0].length;
+    if (command[end - 1] === "\r") end--; // a CRLF break stays whole
+    while (start > at && (command[start - 1] === " " || command[start - 1] === "\t")) start--;
+    let dropBreakBefore = false;
+    if (start === 0 || command[start - 1] === "\n") {
+      if (command.startsWith("\r\n", end)) end += 2;
+      else if (command[end] === "\n") end += 1;
+      else dropBreakBefore = true; // the last line: the break before it goes instead
+    }
+    out += command.slice(at, start);
+    if (dropBreakBefore) out = out.replace(/\r?\n$/, "");
+    at = end;
+  }
+  return out + command.slice(at);
 }
 
 /**

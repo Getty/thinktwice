@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { compileHandler } from "../src/config.ts";
-import { commandRegex, compileRule, evaluate, selftest, toRegExp } from "../src/core.ts";
+import { checkedText, commandRegex, compileRule, evaluate, parseAcks, selftest, toRegExp } from "../src/core.ts";
 import type { Assess } from "../src/types.ts";
 import { RULES, config, context, rules } from "./lib/helper.ts";
 
@@ -112,6 +112,47 @@ describe("heredocs", () => {
   });
 });
 
+describe("ack lines in the checked text", () => {
+  const R = "the user approved this, host checked";
+
+  test.each([
+    ["an ack alone on the first line goes with its line break", `# ack:reboot ${R}\nreboot`, "reboot"],
+    ["an ack alone in the middle goes with its line break", `ls\n# ack:reboot ${R}\nreboot`, "ls\nreboot"],
+    ["an ack alone on the last line goes with the break before it", `reboot\n# ack:reboot ${R}`, "reboot"],
+    ["several acks alone, indented or not, go with their line breaks", `# ack:a ${R}\n  # ack:b ${R}\nls\n# ack:c ${R}\nreboot\n# ack:d ${R}`, "ls\nreboot"],
+    ["an ack alone goes with its CRLF line break", `# ack:reboot ${R}\r\nls\r\n# ack:x ${R}\r\nreboot\r\n# ack:y ${R}`, "ls\r\nreboot"],
+    ["an ack after a command goes with the blank before it", `reboot # ack:reboot ${R}`, "reboot"],
+    ["an ack after a command leaves the line break that ends the line", `ls # ack:reboot ${R}\nreboot`, "ls\nreboot"],
+    ["an ack after a command leaves a CRLF line break whole", `ls\t# ack:reboot ${R}\r\nreboot`, "ls\r\nreboot"],
+    ["a command that is only an ack leaves nothing", `# ack:reboot ${R}`, ""],
+  ])("%s", (_name, command, text) => {
+    expect(checkedText(command)).toBe(text);
+  });
+
+  test("other comments and blank lines stay", () => {
+    expect(checkedText(`# note\n\nls # ack: no id\n# ack:x ${R}\nreboot`)).toBe("# note\n\nls # ack: no id\nreboot");
+  });
+
+  test("the acks given are read as before", () => {
+    expect(parseAcks(`ls # ack:a,b ${R}\r\n  # ack:c ${R}\nreboot`)).toEqual({ a: R, b: R, c: R });
+  });
+
+  // The trap: an ack after a command must not take the line break that ends its line,
+  // or the next line's command would merge into it and slip past the rules.
+  test("an ack after a command does not merge the next command into it (commands rule)", async () => {
+    const cfg = config([{ id: "push", commands: ["git push"], why: "Leaves the machine." }]);
+    const d = await run(`echo done # ack:reboot ${R}\ngit push origin main`, cfg);
+    expect(d.hits.map((r) => r.id)).toEqual(["push"]);
+    expect(d.action).toBe("deny");
+  });
+
+  test("an ack after a command does not merge the next command into it (pattern rule)", async () => {
+    const d = await run(`echo ok # ack:zfs-destroy ${R}\r\nreboot`);
+    expect(d.hits.map((r) => r.id)).toEqual(["reboot"]);
+    expect(d.action).toBe("deny");
+  });
+});
+
 describe("commands", () => {
   const push = new RegExp(commandRegex("git push"));
   const del = new RegExp(commandRegex("kubectl delete"));
@@ -176,7 +217,7 @@ describe("handlers", () => {
     const command = "# ack:reboot the user wants the restart now\nzfs destroy rpool/t && reboot";
     const d = await evaluate(command, cfg, context(), record);
     expect(calls).toEqual([
-      { name: "damage", rules: ["zfs-destroy", "reboot"], command, text: "\nzfs destroy rpool/t && reboot", acks: { reboot: "the user wants the restart now" } },
+      { name: "damage", rules: ["zfs-destroy", "reboot"], command, text: "zfs destroy rpool/t && reboot", acks: { reboot: "the user wants the restart now" } },
     ]);
     expect(d.reason).toContain("⛔ [zfs-destroy] refused by damage");
     expect(d.reason).toContain("⛔ [reboot] refused by damage");

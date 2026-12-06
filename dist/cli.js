@@ -107,7 +107,33 @@ function parseAcks(command) {
   return acks;
 }
 function stripAcks(command) {
-  return command.replace(ACK_RE, "");
+  let out = "";
+  let at = 0;
+  for (const m of command.matchAll(ACK_RE)) {
+    let start = m.index;
+    let end = start + m[0].length;
+    if (command[end - 1] === "\r")
+      end--;
+    while (start > at && (command[start - 1] === " " || command[start - 1] === "\t"))
+      start--;
+    let dropBreakBefore = false;
+    if (start === 0 || command[start - 1] === `
+`) {
+      if (command.startsWith(`\r
+`, end))
+        end += 2;
+      else if (command[end] === `
+`)
+        end += 1;
+      else
+        dropBreakBefore = true;
+    }
+    out += command.slice(at, start);
+    if (dropBreakBefore)
+      out = out.replace(/\r?\n$/, "");
+    at = end;
+  }
+  return out + command.slice(at);
 }
 function stripHeredocs(command) {
   const lines = command.split(`

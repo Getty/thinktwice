@@ -296,6 +296,100 @@ describe("verdict cache", () => {
   });
 });
 
+describe("verdict cache across an acknowledged resend", () => {
+  // The real path: evaluate() hands assess() the text after checkedText(), i.e. without the ack lines.
+  // The handler answers "ack", so the resend with the ack line is what lets the command through.
+  const cfg = () => config([{ ...RULES[1], action: "damage" }], { handlers: { damage: http({ cache: 60 }) } });
+  const ACK = "# ack:reboot approved by the user, host checked";
+  const cacheDir = (ctx: Context) => join(stateDir(ctx), "cache");
+  const stop = (command: string, ctx: Context) => evaluate(command, cfg(), ctx, assess);
+  beforeEach(() => {
+    reply = () => Response.json({ decision: "ack", reason: "Restarts db1." });
+  });
+
+  test("a leading ack line does not change the key: no second request, same verdict", async () => {
+    const ctx = context();
+    const first = await stop("ssh db1 reboot", ctx);
+    expect(first.action).toBe("deny");
+    const resend = await stop(`${ACK}\nssh db1 reboot`, ctx);
+    expect(seen).toHaveLength(1);
+    expect(resend.verdicts).toEqual({ damage: { decision: "ack", cached: true } });
+    expect(resend.action).toBe("allow");
+    expect(readdirSync(cacheDir(ctx))).toHaveLength(1);
+  });
+
+  test("a trailing ack line does not change the key", async () => {
+    const ctx = context();
+    await stop("ssh db1 reboot", ctx);
+    const resend = await stop(`ssh db1 reboot\n${ACK}`, ctx);
+    expect(seen).toHaveLength(1);
+    expect(resend.verdicts.damage!.cached).toBe(true);
+    expect(readdirSync(cacheDir(ctx))).toHaveLength(1);
+  });
+
+  test("an ack line in the middle does not change the key", async () => {
+    const ctx = context();
+    await stop("echo before\nssh db1 reboot", ctx);
+    await stop(`echo before\n${ACK}\nssh db1 reboot`, ctx);
+    expect(seen).toHaveLength(1);
+    expect(readdirSync(cacheDir(ctx))).toHaveLength(1);
+  });
+
+  test("two ack lines, or one with an id list, do not change the key", async () => {
+    const ctx = context();
+    await stop("ssh db1 reboot", ctx);
+    await stop(`# ack:other,reboot first reason here\n${ACK}\nssh db1 reboot`, ctx);
+    await stop(`${ACK}\n# ack:zfs-destroy second reason here\nssh db1 reboot`, ctx);
+    expect(seen).toHaveLength(1);
+    expect(readdirSync(cacheDir(ctx))).toHaveLength(1);
+  });
+
+  test("an ack comment on the command's own line does not change the key", async () => {
+    const ctx = context();
+    await stop("ssh db1 reboot", ctx);
+    await stop(`ssh db1 reboot ${ACK}`, ctx);
+    expect(seen).toHaveLength(1);
+    expect(readdirSync(cacheDir(ctx))).toHaveLength(1);
+  });
+
+  test("a command that differs in real content still gets its own key", async () => {
+    const ctx = context();
+    await stop("ssh db1 reboot", ctx);
+    await stop(`${ACK}\nssh db2 reboot`, ctx);
+    expect(seen).toHaveLength(2);
+    expect(readdirSync(cacheDir(ctx))).toHaveLength(2);
+  });
+
+  // "Meaningful" = anything checkedText() keeps: the text of the command itself. Only the ack lines
+  // and the line break they occupy go away. Other comments, blank lines between commands and
+  // newlines inside a quoted string or a heredoc body that reaches a shell stay part of the key.
+  test("other comments are part of the key", async () => {
+    const ctx = context();
+    await stop("ssh db1 reboot", ctx);
+    await stop("# note: maintenance window\nssh db1 reboot", ctx);
+    await stop("# ack: no id, so no ack line\nssh db1 reboot", ctx);
+    expect(seen).toHaveLength(3);
+  });
+
+  test("newlines inside a quoted string are part of the key", async () => {
+    const ctx = context();
+    await stop('ssh db1 "echo a\n\nb; reboot"', ctx);
+    await stop(`${ACK}\nssh db1 "echo a\nb; reboot"`, ctx);
+    expect(seen).toHaveLength(2);
+    await stop(`${ACK}\nssh db1 "echo a\n\nb; reboot"`, ctx);
+    expect(seen).toHaveLength(2);
+  });
+
+  test("a heredoc body that feeds a shell is part of the key", async () => {
+    const ctx = context();
+    await stop("ssh db1 <<EOF\nreboot\nEOF", ctx);
+    await stop(`${ACK}\nssh db1 <<EOF\nreboot\n\nEOF`, ctx);
+    expect(seen).toHaveLength(2);
+    await stop(`ssh db1 <<EOF\nreboot\nEOF\n${ACK}`, ctx);
+    expect(seen).toHaveLength(2);
+  });
+});
+
 describe("a handler in evaluate", () => {
   const cfg = (extra: Record<string, unknown> = {}) =>
     config([{ ...RULES[1], action: "damage" }, RULES[2]], { handlers: { damage: http(extra) } });

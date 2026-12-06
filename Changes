@@ -6,7 +6,8 @@ Revision history for thinktwice
     (`commands: ["git push"]`); no model decides what is risky.
   - Each rule picks what happens: `ack` (refused once with the reason, runs
     when resent with `# ack:<id> <reason>`), `block`, `ask` (the user's
-    permission prompt), or a handler.
+    permission prompt), or a handler. A resent command is checked as the
+    same text, so a handler's cached verdict answers it.
   - Handlers ask an HTTPS endpoint or an MCP tool (streamable HTTP or stdio)
     what the damage could be. A stdio MCP server runs on your own
     environment (the variables the getty-bun starter removes for Bun come
