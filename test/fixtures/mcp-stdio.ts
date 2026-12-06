@@ -5,6 +5,7 @@
 //   structured  structuredContent with a decision
 //   noise       non-JSON lines and a stray answer before the real one
 //   request     asks the client something first, answers with what it got back
+//   env         one text block each: `env=` the whole environment and `args=` the arguments, as JSON
 //   error       isError with a text
 //   exit        exits instead of answering
 //   hang        never answers
@@ -65,6 +66,14 @@ function handle(msg: Json): void {
     case "request":
       pending = msg;
       send({ jsonrpc: "2.0", id: "srv-1", method: "roots/list" });
+      return;
+    case "env":
+      answer(msg, {
+        content: [
+          { type: "text", text: `env=${JSON.stringify(process.env)}` },
+          { type: "text", text: `args=${JSON.stringify(process.argv.slice(2))}` },
+        ],
+      });
       return;
     case "error":
       answer(msg, { isError: true, content: [{ type: "text", text: "model quota exceeded" }] });

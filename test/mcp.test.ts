@@ -274,3 +274,62 @@ describe("MCP over stdio", () => {
     expect(v.error).toContain("cannot start");
   });
 });
+
+describe("MCP over stdio: the user's environment", () => {
+  // What the getty-bun starter leaves in the hook's environment (ADR 0014): the cleaned
+  // variables are gone or replaced, the user's values sit in GETTY_BUN_ORIG_<name>.
+  const cleaned = (extra: Record<string, string> = {}) => ({
+    GETTY_BUN_ENV_SAVED: "1",
+    GETTY_BUN_ORIG_NODE_PATH: "/user/node_modules",
+    GETTY_BUN_ORIG_BUN_OPTIONS: "--smol",
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", // the starter's own value, the user had none
+    ...extra,
+  });
+  const childEnv = async (ctx: Context, h: Handler = stdio("env")) => {
+    const v = await ask(h, ctx);
+    expect(v.error).toBeUndefined();
+    const line = (prefix: string) => v.reason!.split("\n").find((l) => l.startsWith(prefix))!.slice(prefix.length);
+    return { env: JSON.parse(line("env=")) as Record<string, string>, args: JSON.parse(line("args=")) as string[] };
+  };
+
+  test("a variable the starter saved arrives with the user's value", async () => {
+    const { env } = await childEnv(context(cleaned()));
+    expect(env.NODE_PATH).toBe("/user/node_modules");
+    expect(env.BUN_OPTIONS).toBe("--smol");
+  });
+
+  test("a cleaned variable the user did not have is removed, the starter's own value does not reach the server", async () => {
+    const { env } = await childEnv(context(cleaned()));
+    expect(env).not.toHaveProperty("BUN_RUNTIME_TRANSPILER_CACHE_PATH");
+  });
+
+  test("no GETTY_BUN_ORIG_* and no GETTY_BUN_ENV_SAVED reach the server", async () => {
+    const { env } = await childEnv(context(cleaned()));
+    expect(Object.keys(env).filter((k) => k.startsWith("GETTY_BUN_"))).toEqual([]);
+  });
+
+  test("the server's own env still wins over the restored value", async () => {
+    const h = stdio("env", { env: { FIXTURE_MODE: "env", NODE_PATH: "/from/mcp.json" } });
+    const { env } = await childEnv(context(cleaned()), h);
+    expect(env.NODE_PATH).toBe("/from/mcp.json");
+    expect(env.BUN_OPTIONS).toBe("--smol");
+  });
+
+  test("without saved state the server gets the environment as it is", async () => {
+    const { env } = await childEnv(context({ NODE_PATH: "/plain", GETTY_BUN_ORIG_NODE_PATH: "/kept", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }));
+    expect(env.NODE_PATH).toBe("/plain");
+    expect(env.GETTY_BUN_ORIG_NODE_PATH).toBe("/kept");
+    expect(env.BUN_RUNTIME_TRANSPILER_CACHE_PATH).toBe("0");
+    expect(env).not.toHaveProperty("GETTY_BUN_ENV_SAVED");
+  });
+
+  test("${VAR} in env and args expands against the restored environment", async () => {
+    const h = stdio("env", {
+      command: [process.execPath, FIXTURE, "${NODE_PATH}", "${BUN_OPTIONS:-none}"],
+      env: { FIXTURE_MODE: "env", FROM_ENV: "np=${NODE_PATH}" },
+    });
+    const { env, args } = await childEnv(context(cleaned()), h);
+    expect(args).toEqual(["/user/node_modules", "--smol"]);
+    expect(env.FROM_ENV).toBe("np=/user/node_modules");
+  });
+});

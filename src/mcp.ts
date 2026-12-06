@@ -6,8 +6,10 @@
 import { readFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
+import { restoreUserEnv } from "@getty/agent-bun-runtime";
+
 import { checkUrl, claudeDir, expandEnv } from "./config.ts";
-import type { Context, Handler } from "./types.ts";
+import type { Context, Env, Handler } from "./types.ts";
 import { VERSION } from "./version.ts";
 
 const PROTOCOL = "2025-06-18";
@@ -278,9 +280,9 @@ export function findServer(name: string, ctx: Context): Json {
   throw new McpError(`no MCP server named '${name}' in .mcp.json or ~/.claude.json`);
 }
 
-function expandAll(values: unknown, ctx: Context): Record<string, string> {
+function expandAll(values: unknown, env: Env): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries((values ?? {}) as Record<string, unknown>)) out[k] = expandEnv(String(v), ctx.env);
+  for (const [k, v] of Object.entries((values ?? {}) as Record<string, unknown>)) out[k] = expandEnv(String(v), env);
   return out;
 }
 
@@ -290,13 +292,17 @@ export function connect(handler: Handler, ctx: Context): Client {
   try {
     if (typeof spec.url === "string") {
       if (spec.type === "sse") throw new McpError("SSE-only MCP servers are not supported, use a streamable HTTP one");
-      return new HttpClient(expandEnv(spec.url, ctx.env), expandAll(spec.headers, ctx), handler.timeout);
+      return new HttpClient(expandEnv(spec.url, ctx.env), expandAll(spec.headers, ctx.env), handler.timeout);
     }
     if (!spec.command) throw new McpError("the MCP server has neither 'url' nor 'command'");
     const argv = [...(Array.isArray(spec.command) ? spec.command : [spec.command]), ...((spec.args ?? []) as unknown[])];
+    // The server is the user's program, not ours: it runs on the environment the user had
+    // before the getty-bun starter cleaned it for Bun (NODE_PATH, BUN_OPTIONS, ...), without
+    // the starter's GETTY_BUN_ORIG_* copies. Its ${VAR} references expand against that too.
+    const userEnv = restoreUserEnv(ctx.env);
     return new StdioClient(
-      argv.map((a) => expandEnv(String(a), ctx.env)),
-      { ...ctx.env, ...expandAll(spec.env, ctx) },
+      argv.map((a) => expandEnv(String(a), userEnv)),
+      { ...userEnv, ...expandAll(spec.env, userEnv) },
       handler.timeout,
       ctx.project,
     );

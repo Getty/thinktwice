@@ -8,7 +8,9 @@ Revision history for thinktwice
     when resent with `# ack:<id> <reason>`), `block`, `ask` (the user's
     permission prompt), or a handler.
   - Handlers ask an HTTPS endpoint or an MCP tool (streamable HTTP or stdio)
-    what the damage could be. The answer joins the refusal; a handler clears a
-    command only with `mayAllow`.
+    what the damage could be. A stdio MCP server runs on your own
+    environment (the variables the getty-bun starter removes for Bun come
+    back). The answer joins the refusal; a handler clears a command only with
+    `mayAllow`.
   - `thinktwice check`, `rules`, `selftest`, `init`, `log`.
   - Runs on the getty-bun runtime (`@getty/agent-bun-runtime` 0.3.1, Bun 1.4.5).

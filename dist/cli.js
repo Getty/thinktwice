@@ -430,7 +430,38 @@ import { dirname, join as join3 } from "path";
 // src/mcp.ts
 import { readFileSync as readFileSync2 } from "fs";
 import { delimiter, join as join2 } from "path";
-
+// node_modules/@getty/agent-bun-runtime/dist/user-env.js
+var CLEANED = [
+  "BUN_OPTIONS",
+  "BUN_INSPECT_PRELOAD",
+  "BUN_INSPECT",
+  "BUN_INSPECT_CONNECT_TO",
+  "NODE_PATH",
+  "NODE_COMPILE_CACHE",
+  "BUN_INTERNAL_WEBVIEW_HOST",
+  "BUN_RUNTIME_TRANSPILER_CACHE_PATH"
+];
+var SAVED_MARKER = "GETTY_BUN_ENV_SAVED";
+var PREFIX = "GETTY_BUN_ORIG_";
+function restoreUserEnv(env) {
+  const out = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (value !== undefined)
+      out[name] = value;
+  }
+  if (out[SAVED_MARKER] === undefined)
+    return out;
+  for (const name of CLEANED) {
+    const saved = out[PREFIX + name];
+    if (saved === undefined)
+      delete out[name];
+    else
+      out[name] = saved;
+    delete out[PREFIX + name];
+  }
+  delete out[SAVED_MARKER];
+  return out;
+}
 // src/version.ts
 var VERSION = "0.1.0";
 
@@ -695,10 +726,10 @@ function findServer(name, ctx) {
   }
   throw new McpError(`no MCP server named '${name}' in .mcp.json or ~/.claude.json`);
 }
-function expandAll(values, ctx) {
+function expandAll(values, env) {
   const out = {};
   for (const [k, v] of Object.entries(values ?? {}))
-    out[k] = expandEnv(String(v), ctx.env);
+    out[k] = expandEnv(String(v), env);
   return out;
 }
 function connect(handler, ctx) {
@@ -707,12 +738,13 @@ function connect(handler, ctx) {
     if (typeof spec.url === "string") {
       if (spec.type === "sse")
         throw new McpError("SSE-only MCP servers are not supported, use a streamable HTTP one");
-      return new HttpClient(expandEnv(spec.url, ctx.env), expandAll(spec.headers, ctx), handler.timeout);
+      return new HttpClient(expandEnv(spec.url, ctx.env), expandAll(spec.headers, ctx.env), handler.timeout);
     }
     if (!spec.command)
       throw new McpError("the MCP server has neither 'url' nor 'command'");
     const argv = [...Array.isArray(spec.command) ? spec.command : [spec.command], ...spec.args ?? []];
-    return new StdioClient(argv.map((a) => expandEnv(String(a), ctx.env)), { ...ctx.env, ...expandAll(spec.env, ctx) }, handler.timeout, ctx.project);
+    const userEnv = restoreUserEnv(ctx.env);
+    return new StdioClient(argv.map((a) => expandEnv(String(a), userEnv)), { ...userEnv, ...expandAll(spec.env, userEnv) }, handler.timeout, ctx.project);
   } catch (e) {
     throw failure(e);
   }
