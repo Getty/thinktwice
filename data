@@ -1,0 +1,25 @@
+---
+claimed_at: 2026-12-06T18:02:46Z
+claimed_by: thinktwice
+class: standard
+completed: 2026-12-06T18:02:52Z
+created: 2026-12-06T17:06:46Z
+id: 1
+priority: high
+started: 2026-12-06T17:07:29Z
+status: done
+tags:
+- runtime
+title: SDK und Starter auf agent-bun-runtime 0.3.1
+updated: 2026-12-06T18:02:52Z
+---
+
+@getty/agent-bun-runtime exakt 0.3.1 (npm latest, kein ^), Starter in bootstrap/ frisch gerendert aus v0.3.1 (Skill getty-bun-install), Quelle agent-bun-runtime in .claude/skilletor.json auf ref v0.3.1, bun install schreibt bun.lock (committen), Tarball in node_modules ersetzen. Handoff-Notizen zu 0.2.1 sind ueberholt. Pruefung: der Check von thinktwice-core.
+
+2026-12-06 17:57 Schritt: Umstellung durch thinktwice-worker.
+
+2026-12-06 17:59 Done: @getty/agent-bun-runtime 0.3.1 exact (npm latest=0.3.1, integrity sha512-E51d6g... in bun.lock equals npm view). skilletor ref v0.2.1 -> v0.3.1, skilletor 0.11.0 sync --scope project rendered getty-bun, -integration, -install at git:1018fc9 (= tag v0.3.1). bootstrap/getty-bun.{sh,ps1,cmd} copied from the render; cmp equal to render and to upstream v0.3.1:bootstrap/ (cmd unchanged). Bun pin stays 1.4.5 (v0.3.1 versions.json carries only 1.4.5), no platforms. bun install (pinned Bun 1.4.5) wrote bun.lock, --frozen-lockfile clean. src/ unchanged: SDK diff 0.2.1->0.3.1 additive (config, testing, restoreUserEnv, ErrorCode/ErrorStage widened). Check: typecheck ok, bun test 158 pass 0 fail (entry.test.ts 6 pass, not skipped, linux-x64-baseline), build ok; dist/hook.js differs only by the SDK 0.2.2 maxBytes/Infinity check. dist/ left built, uncommitted.
+
+2026-12-06 18:02 Review: READY_WITH_NITS (thinktwice-reviewer). Check 158/158, Starter cmp v0.3.1 ok, dist reproduzierbar. Nit: Changes:14 nennt 0.2.1, im Commit beheben. Nur Linux x64.
+
+2026-12-06 18:02 Committed as 9ef6e1a (Changes:14 nit fixed in the commit)
