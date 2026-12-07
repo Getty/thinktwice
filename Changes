@@ -1,25 +1,33 @@
 Revision history for thinktwice
 
 {{$NEXT}}
+
+0.11.0    2026-12-07 22:36:30Z
   - First version: a PreToolUse hook on Bash that stops a command when one of
     your rules matches its text. Rules are regexes or plain command lists
     (`commands: ["git push"]`); no model decides what is risky.
   - Each rule picks what happens: `ack` (refused once with the reason, runs
     when resent), `block`, `ask` (the user's permission prompt), or a
-    handler. The ack is the command's first line, `# ack:<id> <reason>`;
-    several may follow each other. An `# ack:` anywhere else is checked as
-    text and acknowledges nothing. A resent command is checked as the same
-    text, so a handler's cached verdict answers it.
-  - Handlers ask an HTTPS endpoint or an MCP tool (streamable HTTP or stdio)
-    what the damage could be. A stdio MCP server runs on your own
-    environment (the variables the getty-bun starter removes for Bun come
-    back). The answer joins the refusal; a handler clears a command only with
-    `mayAllow`.
-  - `thinktwice check`, `rules`, `selftest`, `init`, `log`.
-  - Runs on the getty-bun runtime (`@getty/agent-bun-runtime` 0.3.1, Bun 1.4.5).
-  - A README and a `thinktwice` skill for agents ship with the plugin: how
-    to install, write rules and handlers, and what to do when a command is
-    stopped.
+    handler. The ack is the command's first line, `# ack:<id> <reason>`,
+    and the reason needs at least 15 characters; several acks may follow
+    each other. An `# ack:` anywhere else is checked as text and
+    acknowledges nothing. A resent command is checked as the same text, so
+    a handler's cached verdict answers it.
   - The rules check the whole command. The body of a quoted cat/tee
     heredoc is left unchecked only when the command does nothing else; any
     other line, such as running the written script, checks every body.
+  - Handlers ask an HTTPS endpoint or an MCP tool (streamable HTTP or stdio)
+    what the damage could be. A stdio MCP server runs on your own
+    environment (the variables the getty-bun starter removes for Bun come
+    back). The answer joins the refusal; a handler's answer clears a
+    command only with `mayAllow`, and `onError: "allow"` lets it run when
+    the handler fails.
+  - `thinktwice check`, `rules`, `selftest`, `init`, `log`.
+  - Runs on the getty-bun runtime (`@getty/agent-bun-runtime` 0.3.1,
+    Bun 1.4.5).
+  - A broken configuration lets the command run with the error shown;
+    `THINKTWICE_ON_FAILURE=closed` refuses it instead. Until the first
+    runtime install has worked, nothing is checked.
+  - A README and a `thinktwice` skill for agents ship with the plugin: how
+    to install, write rules and handlers, and what to do when a command is
+    stopped.
