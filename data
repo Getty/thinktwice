@@ -1,0 +1,26 @@
+---
+class: standard
+completed: 2026-12-07T22:35:55Z
+created: 2026-12-07T14:25:17Z
+id: 15
+priority: high
+started: 2026-12-07T22:35:55Z
+status: done
+tags:
+- ci
+- test
+title: 'macOS CI: bash 3.2 runs $(...) in a redirect target twice'
+updated: 2026-12-07T22:35:55Z
+---
+
+CI run 47841506996 on 1f36d4a: ubuntu green, macos red. test/core.test.ts:363, "bash on the checked-whole case: a FILE with a command substitution" expects ran() == ["destroy rpool/x"], macOS bash 3.2 gives it twice (it expands the redirect word twice). The rule is unaffected: "checked whole" passes on macOS, the command is denied. Fix: the bash-documentation assertion must not depend on how often bash expands the word. Test-only change; done when CI is green on ubuntu and macos.
+
+2026-12-07 14:33 Reproduced with docker bash:3.2 (3.2.57, musl): cat > $(cmd-with-no-output) <<'EOF' runs cmd twice because the empty word is an 'ambiguous redirect' and bash 3.2 re-expands it for the error message; with output it ran once. Only that case has a command substitution in a redirect word; other withBash cases unaffected. Fix: that case compares distinct lines.
+
+2026-12-07 14:33 test/core.test.ts only: the FILE-with-command-substitution bash case compares the set of distinct lines, others stay exact. Check on linux (bash 5.2): typecheck ok, 431 pass 0 fail, dist unchanged. macOS not run; CI to confirm.
+
+Review (thinktwice-reviewer): READY_WITH_NITS. Linux bash 5.2: 431 pass, dist/ unchanged. docker bash:3.2: the double run reproduced (only when the substitution prints nothing); k14 block under 3.2 green apart from a missing python3 in the image. Nits: comment wording at test/core.test.ts:327 (kept as is), name match instead of a flag column (a 4th column trips bun's done callback, kept as is). Next: commit, push, CI on ubuntu+macos; done only once macOS is green.
+
+2026-12-07 22:34 Committed c528038: test/core.test.ts only, no Changes entry (test-only). Check green: typecheck, 431 tests pass, build, dist/ unchanged. Stays in review until the macOS CI run is green.
+
+CI run 47935541397 on c528038: ubuntu-latest and macos-latest green.
