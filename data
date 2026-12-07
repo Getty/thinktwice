@@ -1,0 +1,64 @@
+---
+class: standard
+completed: 2026-12-07T14:23:51Z
+created: 2026-12-06T19:22:50Z
+id: 14
+priority: critical
+started: 2026-12-07T14:23:51Z
+status: done
+tags:
+- core
+- security
+title: 'Sicherheitsluecke: stripHeredocs liest Heredocs, wo bash keine sieht, und
+  blendet ausgefuehrte Zeilen aus'
+updated: 2026-12-07T14:23:55Z
+---
+
+Fund des workers bei k12 (vor und nach k12 gleich): stripHeredocs() beachtet keine Quotes und entfernt Zeilen, die bash ausfuehrt. Jede dieser Formen versteckt "zfs destroy rpool/x" vor allen Regeln:
+- echo "<<EOF" und der Befehl in der naechsten Zeile
+- cat <<<EOF (Here-String als Heredoc gelesen)
+- echo $((1<<X))
+- cat <<EOF, Body mit $(cmd), EOF (ein ungequoteter Heredoc-Body fuehrt $(...) aus)
+- cat <<EOF.txt mit Body-Ende EOF.txt
+- cat <<E"O"F
+Vorschlag: den Heredoc-Fund von ackComments() (k12, liest wie bash) auch fuer stripHeredocs nutzen; ungequotete Bodies mit $(...) oder Backquotes bleiben im geprueften Text. Test zuerst, gegen echtes bash. k11 ist verwandt, aber enger. Vor Release 0.11.0.
+
+Schritt 1: fehlschlagende Tests (test-writer). Seit k12 (774e8a3) gibt es keinen Scanner mehr; stripHeredocs und HEREDOC_RE sind wie vor k12.
+
+Entscheidung Getty: nur eine sichere Form auslassen, alles andere pruefen. Details (Hauptagent): Der Body faellt nur weg, wenn die ganze Startzeile (nach den ack-Zeilen) die strenge Form hat: optional Einrueckung, dann 'cat' oder 'tee [-a]', optional ein Ziel ('> DATEI', '>> DATEI' bei cat; DATEI bei tee), dann '<<' oder '<<-', dann ein gequotetes Wort ('WORT' oder "WORT"), dann Zeilenende; DATEI ein einfaches Wort ohne Quotes, $, Backquote, Klammern. Der Body endet an der ersten Zeile, die genau WORT ist (bei <<- mit fuehrenden Tabs); fehlt sie, faellt nichts weg. Jeder andere Heredoc (ungequotet, python, ssh, bash, sudo tee, mit Befehl davor oder danach auf der Zeile, <<<, mehrere auf einer Zeile) wird ganz geprueft. Der Dateiname zaehlt nicht mehr (Schreiben ist kein Ausfuehren): k11 wird damit hinfaellig. Die Shell-Wortliste faellt weg.
+
+2026-12-07 05:05 test-writer: tests in test/core.test.ts (describe 'heredoc bodies (k14)': bypass, dropped and checked-whole tables, each also run in real bash -c with fake zfs/ssh/sudo). 30 new-rule tests fail on current code, the rest is green. Gap beyond the decision: a safe-looking start line inside a multi-line quoted string (echo with a double quote, newline, cat <<'EOF', newline, closing quote, zfs destroy rpool/x, EOF) is no heredoc to bash, bash runs the zfs, a line-based dropper hides it; pinned in its own describe, needs Getty's word. Card stays in-progress for the worker.
+
+Luecke aus Schritt 1 (Startzeile der sicheren Form in einem mehrzeiligen String): Entscheidung Hauptagent, innerhalb von Gettys 'nur sichere Form': ein Body faellt nur weg, wenn seine Startzeile die erste Zeile des Befehls nach den ack-Zeilen ist oder direkt auf die WORT-Zeile eines vorigen ausgelassenen Heredocs folgt. Davor kann dann kein offenes Quote stehen, ohne bash nachzubauen. Eine Startzeile weiter unten (z. B. nach mkdir) wird ganz geprueft. Naechster Schritt: Test 'Startzeile auf spaeterer Zeile' umstellen (test-writer), dann Fix (worker).
+
+2026-12-07 05:06 test-writer: adjusted to the position rule: a safe start line on a later line (after echo, mkdir, an unquoted heredoc, or a command line following a safe heredoc) is checked whole; two safe heredocs in a row and ack line then safe heredoc stay dropped; quoted-string describe kept. New failing list in the report.
+
+2026-12-07 05:07 worker: fix step started. Red state confirmed with the pinned Bun 1.4.5: 34 fail, 323 pass. Plan: stripHeredocs becomes line-by-line with one strict start-line regex (SAFE_HEREDOC), HEREDOC_RE and SHELL_SINK_RE go.
+
+2026-12-07 05:09 worker: fix done in src/core.ts, not handed off (docs step next). stripHeredocs is line-by-line with one strict start-line regex SAFE_HEREDOC; HEREDOC_RE and SHELL_SINK_RE are gone. Drops a body only from the first line (after acks) or the line right after a dropped heredoc's WORD line; ends at the first exact WORD line (<<-: leading tabs); no end line, nothing dropped. Worker's choices: FILE is a whitelist [\w./~@%+=,:-]+, stricter than the card's blacklist, because bash showed 'tee #x <<EOF' (comment), 'cat > a;cmd' and 'tee a&cmd' would run the body; blanks are allowed between << and the quoted word (bash: still a quoted heredoc). Check on linux-x64, Bun 1.4.5: typecheck ok, 357 pass 0 fail, build ok, tests again after build 357/0, rebuild leaves dist/ byte-identical. dist/cli.js check with temp HOME/GETTY_HOME, examples + zfs-destroy rule: the 7 bypasses deny, a safe cat > notes.md <<'EOF' with zfs destroy and reboot in its body allows. macOS not run.
+
+2026-12-07 05:10 test-writer: k14 FILE and << blank tests added in test/core.test.ts (inside describe 'heredoc bodies (k14)'): 12 odd-FILE cases (#, ;, &, |, backslash, >&2, blank, blank+word, {a,b}, *, ?, [x]) checked whole and denied, each run in bash with fake zfs; 4 plain-name positives (./dir/notes-1.md, tee -a ~/log.txt <<"EOF", cat << 'EOF', <<- TAB 'EOF') dropped and bash runs nothing. All pass against the worker's src: 389 pass 0 fail, linux-x64, Bun 1.4.5. Bash: #, ; , &, | run the body; the other eight run nothing.
+
+2026-12-07 05:10 worker: two choices of the worker (not Getty's), accepted by the main agent: FILE is an allowlist [\w./~@%+=,:-]+ (bash showed '#', ';', '&' in FILE run the body); blanks are allowed between << and the quoted word (bash: still a quoted heredoc). Docs step: README 'What the rules see' heredoc paragraph replaced (quoted cat/tee form, first line or after a dropped heredoc, end word, what is checked whole); SKILL.md rules bullet replaced by the short version; the shell-word list and the unquoted k3 examples (cat > notes.md <<EOF, cat > deploy.sh <<EOF) are gone from both. Every heredoc example of both files run through dist/cli.js check (temp HOME/GETTY_HOME/CODEX_HOME, examples + zfs-destroy rule): the 6 safe forms allow, 12 checked-whole forms deny.
+
+2026-12-07 05:11 Done: stripHeredocs drops only the body of a quoted cat/tee heredoc on the command's first line (after acks) or right after a dropped heredoc's end line; everything else is checked whole. HEREDOC_RE and the shell-word list are gone; README and SKILL describe the new rule. Check on linux-x64, Bun 1.4.5: typecheck ok, bun test ./test/ 389 pass 0 fail (with the test-writer's #/;/& FILE cases), build ok, dist/ byte-identical to the committed-ready build. CLI: the 7 bypasses deny, the doc examples behave as written. macOS/Windows not run. Uncommitted: src/core.ts, dist/, README.md, skills/thinktwice/SKILL.md, test/core.test.ts (test-writer).
+
+reviewer: CHANGES_NEEDED. Check gruen (389/0, dist unveraendert; mit HEAD-core.ts 42 rot). Die 7 Umgehungen, CR/CRLF, Unicode-Blanks, seltsame FILE-Woerter, <<- Tab/Space, Kommentar/Backslash nach der Startzeile, >|, 2>, tee -a --, cat-Funktion/Alias davor, Startzeile im String und das Zusammenspiel mit k12 sind zu. Offen, Getty entscheidet: ein mit der sicheren Form geschriebenes Skript, im selben Befehl ausgefuehrt (cat > x.sh <<'EOF' / zfs destroy / EOF / bash x.sh; auch tee+sh, . ./x, chmod+run, python3, xargs), wird durchgelassen; HEAD hielt die .sh-Varianten an: Rueckschritt. Nits: stripHeredocs quadratisch (findIndex ab 0, 19 s bei 1 MiB), Testname core.test.ts:297, alter Kommentar :337, README:168 'writes a file' gilt auch fuer cat ohne Datei. Nicht gelaufen: zsh, macOS, Windows.
+
+Entscheidung Getty: nur reine Schreibbefehle. Bodies fallen nur weg, wenn der ganze Befehl (nach den ack-Zeilen) aus nichts anderem besteht als sicheren Heredocs (Startzeile, Body, WORT-Zeile), hoechstens gefolgt von Leerzeilen bis zum Ende. Steht irgendeine andere Zeile im Befehl, werden alle Bodies geprueft. Schreiben und Ausfuehren in zwei Befehlen bleibt ausserhalb dessen, was thinktwice sehen kann (README sagt das). Schritte: Tests (test-writer, dazu Nits :297 und :337), dann Code linear + Doku (worker), dann Review.
+
+2026-12-07 14:16 test-writer (review gap): tests in test/core.test.ts. Position-only rule replaced by Getty's whole-command rule. 20 fail on current code (write-and-run x8, other line x6, 1 MiB timing x2, reworked claims x4), 411 pass, linux-x64, Bun 1.4.5; bash cross-check green (fake zfs, python3 and GNU xargs ran). Reworked old claims: 'a lone quoted cat heredoc', '<<- ends at an indented terminator' (a line after the heredoc no longer drops the body), 'a command on the line after WORD' and 'two safe heredocs then a command' (bodies now checked too). Nits :297 name, :337 comment fixed. Card stays in review; worker step: linear stripHeredocs plus whole-command rule, docs.
+
+2026-12-07 14:19 worker (review gap): stripHeredocs is one linear pass: blank-only lines are kept, every other line must be a SAFE_HEREDOC start line whose WORD line is searched forward from there; any other line or a body without an end returns the command unchanged (every body checked). SAFE_HEREDOC and FILE unchanged. Worker's choice: blank-only lines before the first heredoc are accepted too (they run nothing and cannot open a quote); the docs name between and after. README 'What the rules see' and SKILL.md rules bullet: bodies left out only when the command is ack lines plus such heredocs; any other line checks every body (write and run in one command); write in one command and run in another are two commands, each seen on its own; README example list now includes cat <<'EOF' to stdout (review nit). Check linux-x64, Bun 1.4.5: typecheck ok, 431 pass 0 fail, build ok, tests again after build 431/0, rebuild leaves dist/ byte-identical. 1 MiB timing tests: 270 ms for both (was 18 s each). dist/cli.js check, temp HOME/GETTY_HOME/CODEX_HOME, examples + zfs-destroy rule: the 8 write-and-run cases deny, a lone notes heredoc allows, doc examples: 6 safe forms allow, 9 others deny. macOS/Windows not run.
+
+2026-12-07 14:19 Done (review gap): stripHeredocs linear, bodies dropped only when the command (after acks) is nothing but safe cat/tee heredocs and blank lines; any other line checks every body. README/SKILL.md updated. Check linux-x64 Bun 1.4.5: typecheck ok, 431/0, build ok, 431/0 after build, dist/ stable. CLI: 8 write-and-run deny, notes heredoc allows. Uncommitted: src/core.ts, dist/, README.md, skills/thinktwice/SKILL.md, test/core.test.ts (test-writer).
+
+reviewer, zweites Review: READY_WITH_NITS. Check 431/0, dist unveraendert; neue Tests rot gegen die erste Fassung (20) und HEAD (59). Schreiben+Ausfuehren zu, linear (1 MiB ~100-130 ms). CR/VT/FF/NBSP/U+2028/Backslash/NUL-Zeilen sind nicht leer, ganzer Befehl geprueft; ack nach Heredoc = andere Zeile, k12 haelt. Nits: README:173 Leerzeilen davor; Zeitgrenzen <1000 ms auf langsamer CI ungetestet; Kommentar core.test.ts:430 nennt alte Positionsregel; README:179 koennte sagen, dass eine von etwas anderem ausgefuehrte Datei (cron.d, git hooks, rc) nur mit Pfad geprueft wird. Ausserhalb k14: 'xargs -a a zfs' mit 'destroy rpool/x' in der Datei geht als Text durch, mit oder ohne Heredoc (Grenze des Textabgleichs). Naechster Schritt: Nits (worker Doku, test-writer Kommentar), dann Commit.
+
+2026-12-07 14:22 test-writer: comment at core.test.ts:430 now says whole-command rule; the three 1 MiB / 500 KB timing bounds raised 1000 -> 5000 ms (about 100-130 ms here; slow macOS runner headroom, still far below the old 18 s). Ran core.test.ts once.
+
+2026-12-07 14:22 worker (review nits, docs only): README 'What the rules see': blank lines 'before, between and after' the heredocs (matches the code); the sentence after it reworded ('With any other line, wherever it stands'). New limits sentences: a file written by a lone safe heredoc and run by something else (cron.d, git hook, a shell rc read by a later session) is checked only by its path on the start line, never by its body; thinktwice matches text, so arguments put together at run time are not seen (xargs -a FILE zfs with zfs destroy from the file). SKILL.md unchanged: it names no position for blank lines and has no limits passage. No code change, no build (re-check at commit time).
+
+2026-12-07 14:22 Review nits done, README only: blank lines before/between/after; limits sentences on files run by something else (cron.d, git hook, shell rc) and run-time arguments (xargs -a FILE zfs). No code change, not rebuilt; re-check at commit.
+
+2026-12-07 14:23 Committed as 1f36d4a: check green (typecheck, 431 pass, build, dist/ unchanged).
