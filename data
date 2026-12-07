@@ -1,0 +1,17 @@
+---
+class: standard
+completed: 2026-12-07T14:24:08Z
+created: 2026-12-06T18:16:44Z
+id: 11
+priority: low
+started: 2026-12-07T14:24:08Z
+status: archived
+tags:
+- core
+title: 'Heredoc: \bsh\b trifft deploy.sh, Body von cat > deploy.sh <<EOF wird geprueft'
+updated: 2026-12-07T14:24:08Z
+---
+
+Befund aus dem Review von k3: die Shell-Liste fuer Heredocs (src/core.ts:21-22) erkennt sh per \bsh\b auch in Dateinamen wie deploy.sh; der Body eines in eine Datei geschriebenen Heredocs wird dann als Befehl geprueft. Sichere Richtung (mehr geprueft), aber README beschreibt es anders. Entscheiden: Muster schaerfen oder README praezisieren.
+
+2026-12-07 14:24 Obsolete with k14 (commit 1f36d4a): the shell-word list this card was about is gone.
