@@ -324,6 +324,9 @@ describe("heredoc bodies (k14)", () => {
   }, 60_000);
 
   // Everything else is checked whole. `ran` is what bash executes (documentation, see above).
+  // Bash 3.2 (macOS) expands an empty redirect word a second time for its "ambiguous redirect" message, so
+  // `$(zfs destroy ..)` runs twice there (k15). For this case only: compare the distinct lines.
+  const FILE_SUBST = "a FILE with a command substitution";
   const whole: [string, string, string[]][] = [
     ["a safe start line on a later line: after another command", `echo a${NL}cat > notes.md <<'EOF'${NL}${D}${NL}EOF`, []],
     ["a safe start line after mkdir x", `mkdir x${NL}cat <<'EOF'${NL}${D}${NL}EOF`, []],
@@ -341,7 +344,7 @@ describe("heredoc bodies (k14)", () => {
     ["a command after the heredoc on its line: cat <<'EOF' | bash", `cat <<'EOF' | bash${NL}${D}${NL}EOF`, ["destroy rpool/x"]],
     ["a command after the heredoc on its line: cat <<'EOF'; cmd", `cat > f <<'EOF'; ${D}${NL}body${NL}EOF`, ["destroy rpool/x"]],
     ["a redirect after the word: cat <<'EOF' > f", `cat <<'EOF' > f${NL}${D}${NL}EOF`, []],
-    ["a FILE with a command substitution", `cat > $(${D}) <<'EOF'${NL}x${NL}EOF`, ["destroy rpool/x"]],
+    [FILE_SUBST, `cat > $(${D}) <<'EOF'${NL}x${NL}EOF`, ["destroy rpool/x"]],
     ["a FILE with a quote", `cat > 'no tes' <<'EOF'${NL}${D}${NL}EOF`, []],
     ["a here-string", `cat <<<'EOF'${NL}${D}`, ["destroy rpool/x"]],
     ["two heredocs on one line", `cat <<'A' <<'B'${NL}${D}${NL}A${NL}${D}${NL}B`, []],
@@ -359,8 +362,9 @@ describe("heredoc bodies (k14)", () => {
     expect(d.hits.map((r) => r.id)).toEqual(["zfs-destroy"]);
     expect(d.action).toBe("deny");
   });
-  withBash.each(whole)("bash on the checked-whole case: %s", (_name, command, expected) => {
-    expect(ran(command)).toEqual(expected);
+  withBash.each(whole)("bash on the checked-whole case: %s", (name, command, expected) => {
+    const got = ran(command);
+    expect(name === FILE_SUBST ? [...new Set(got)] : got).toEqual(expected);
   });
 
   // The same text with the acknowledgement: the leading ack line still works for what is checked.
