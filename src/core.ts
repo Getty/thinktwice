@@ -15,7 +15,9 @@ export const MIN_REASON = 15;
 export const BUILTIN_ACTIONS: readonly string[] = ["ack", "block", "ask"];
 export const ID_RE = /^[A-Za-z0-9_.-]+$/;
 
-const ACK_RE = /#\s*ack:([A-Za-z0-9_,.-]+)[ \t]+([^\n]*)/g;
+// The reason starts with a non-blank; the line ends at LF, CRLF or the end, so a lone CR
+// (a line break to PowerShell) ends no ack line. `# ack:` is required: no empty match.
+const ACK_LINE = /[ \t]*# ack:([A-Za-z0-9_,.-]+)[ \t]+([^ \t\r\n][^\r\n]*)(?:\r?\n|$)/y;
 const HEREDOC_RE = /<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/g;
 // A heredoc fed to one of these carries real commands and is checked.
 const SHELL_SINK_RE =
@@ -99,39 +101,29 @@ export function matches(rule: Rule, text: string): boolean {
   return !(rule.unless && rule.unless.test(text));
 }
 
+/**
+ * The leading ack lines: the run of `# ack:<ids> <reason>` lines from the command's first
+ * character, each with its line break. The first other line ends it; any later `# ack:` is text.
+ */
+function ackLines(command: string): RegExpExecArray[] {
+  const lines: RegExpExecArray[] = [];
+  ACK_LINE.lastIndex = 0;
+  for (let m; (m = ACK_LINE.exec(command)); ) lines.push(m);
+  return lines;
+}
+
 export function parseAcks(command: string): Record<string, string> {
   const acks: Record<string, string> = {};
-  for (const m of command.matchAll(ACK_RE)) {
+  for (const m of ackLines(command)) {
     for (const id of m[1]!.split(",")) if (id) acks[id] = m[2]!.trim();
   }
   return acks;
 }
 
-/**
- * The command without its ack comments, so that an acknowledged resend is checked (and cached)
- * as the same text. An ack alone on its line goes with that line's break; an ack after a command
- * goes with the blanks before it, and the break that ends the line stays, so the next line's
- * command never merges into this one. Removes nothing parseAcks() does not read as an ack.
- */
+/** The command without its leading ack lines, so that an acknowledged resend is checked (and cached) as the same text. */
 export function stripAcks(command: string): string {
-  let out = "";
-  let at = 0;
-  for (const m of command.matchAll(ACK_RE)) {
-    let start = m.index;
-    let end = start + m[0].length;
-    if (command[end - 1] === "\r") end--; // a CRLF break stays whole
-    while (start > at && (command[start - 1] === " " || command[start - 1] === "\t")) start--;
-    let dropBreakBefore = false;
-    if (start === 0 || command[start - 1] === "\n") {
-      if (command.startsWith("\r\n", end)) end += 2;
-      else if (command[end] === "\n") end += 1;
-      else dropBreakBefore = true; // the last line: the break before it goes instead
-    }
-    out += command.slice(at, start);
-    if (dropBreakBefore) out = out.replace(/\r?\n$/, "");
-    at = end;
-  }
-  return out + command.slice(at);
+  const last = ackLines(command).at(-1);
+  return last ? command.slice(last.index + last[0].length) : command;
 }
 
 /**

@@ -79,10 +79,10 @@ pacman, apk); elsewhere, macOS included, it names the tool only. Where `/bin/sh`
 Until that install has worked, commands are **not** checked: if the download fails
 (offline, a blocked GitHub), the hook ends with one `getty-bun: ` line and exit 1. Claude
 Code documents that as a non-blocking error: a `hook error` notice, and the command runs
-(not yet run with thinktwice). The next Bash command tries again. To download from a mirror of
-Bun's release archives, set `GETTY_BUN_MIRROR` to its base URL; the pinned SHA256 still
-decides. `sh <plugin>/bootstrap/getty-bun.sh status` prints the runtime's state, `ensure`
-installs it by hand.
+(not yet run with thinktwice). The next Bash command tries again. To download from a
+mirror of Bun's release archives, set `GETTY_BUN_MIRROR` to its base URL; the pinned
+SHA256 still decides. `sh <plugin>/bootstrap/getty-bun.sh status` prints the runtime's
+state, `ensure` installs it by hand.
 
 The hook line is built for Linux, macOS and Windows (the getty-bun starters). What has run
 so far, on Linux only: `dist/hook.js` through `getty-bun.sh run`, fed a `PreToolUse`
@@ -155,12 +155,19 @@ commands to a URL or starts a program. Read it before working in a repository yo
 | `check` | what to look at before acknowledging; shown with the refusal |
 | `examples` | `hit` and `miss`: commands the rule must and must not match, for `thinktwice selftest` |
 
-What the rules see: the whole command, minus its `# ack:` comments and minus heredoc bodies,
-except where the text before the `<<` on that line contains one of these words: `ssh`,
-`bash`, `sh`, `zsh`, `dash`, `ksh`, `fish`, `sudo`, `doas`, `su`, `chroot`, `nsenter`,
+What the rules see: the whole command, minus its leading `# ack:` lines and minus heredoc
+bodies, except where the text before the `<<` on that line contains one of these words:
+`ssh`, `bash`, `sh`, `zsh`, `dash`, `ksh`, `fish`, `sudo`, `doas`, `su`, `chroot`, `nsenter`,
 `qm guest exec`, `pct exec`, `kubectl exec`, `docker exec`, `podman exec`. Those bodies
 are checked as commands. The words are matched as words anywhere before the `<<`, so a file
 name counts too: `cat > notes.md <<EOF` drops its body, `cat > deploy.sh <<EOF` keeps it.
+
+An ack is a line of its own at the very start of the command, before any other text:
+`# ack:<id> <reason>`, indented or not; several such lines may follow each other. It starts
+exactly with `# ack:`, one space after the `#` (`#ack:` is plain text), and a reason is
+required: an ack line without one ends the acks. Anywhere else (after a command, on a later
+line, after an empty line or a comment, in quotes, in a heredoc body) `# ack:` is text: it
+acknowledges nothing, and the rules check it with the rest.
 
 `level` (`think` or `block`), from thinktwice's predecessor, is still read as `action`
 (`ack` or `block`).
@@ -169,7 +176,7 @@ name counts too: `cat > notes.md <<EOF` drops its body, `cat > deploy.sh <<EOF` 
 
 | Action | What happens |
 |---|---|
-| `ack` | Refused once, with `why` and `check`. The agent sends the same command again with a line `# ack:<id> <reason>` (several rules: `# ack:publish,git-discard <reason>`); the reason needs at least 15 characters. Then it runs. |
+| `ack` | Refused once, with `why` and `check`. The agent sends the same command again with a first line `# ack:<id> <reason>` (several rules: `# ack:publish,git-discard <reason>`); the reason needs at least 15 characters. Then it runs. |
 | `block` | Refused; no acknowledgement helps. The user runs it themselves (`! <command>`). |
 | `ask` | Handed to Claude Code's permission prompt, with `why` (documented by Claude Code: the user confirms; in a `-p` run, where nobody can answer, the call is denied; not yet run with thinktwice). |
 | `<handler>` | The handler's answer decides: `deny` is `block`, `ack` and `ask` as above, `allow` runs the command (only with `mayAllow`, otherwise it is `ack`). |
@@ -312,7 +319,7 @@ or `headers` expands against the cleaned one, where `${NODE_PATH}` is not set.
 | `body` / `arguments` | the payload | request body (`http`) or tool arguments (`mcp`), any JSON; in its strings `{command}`, `{rules}` (the ids), `{why}`, `{check}` (one line per rule), `{cwd}`, `{project}`, `{payload}` (the payload as JSON) are filled in |
 | `reasonPath`, `decisionPath` | | dot paths into a JSON answer, list indices as numbers: `choices.0.message.content` |
 | `timeout` | 20 | seconds; at most 100 |
-| `cache` | 900 | seconds a verdict is kept, keyed by session, handler name, the matching rules and the command as the rules see it (without its `# ack:` comments and the dropped heredoc bodies); `0` keeps none. Failures are not kept |
+| `cache` | 900 | seconds a verdict is kept, keyed by session, handler name, the matching rules and the command as the rules see it (without its leading `# ack:` lines and the dropped heredoc bodies); `0` keeps none. Failures are not kept |
 | `onError` | `ack` | when the handler fails (timeout, HTTP error, unreadable answer, unset variable): `ack` needs an acknowledgement, `block` refuses, `allow` runs the command |
 | `mayAllow` | `false` | lets an `allow` answer run the command; without it `allow` counts as `ack` |
 

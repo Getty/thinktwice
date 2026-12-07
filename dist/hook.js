@@ -800,7 +800,7 @@ import { join } from "path";
 var MIN_REASON = 15;
 var BUILTIN_ACTIONS = ["ack", "block", "ask"];
 var ID_RE = /^[A-Za-z0-9_.-]+$/;
-var ACK_RE = /#\s*ack:([A-Za-z0-9_,.-]+)[ \t]+([^\n]*)/g;
+var ACK_LINE = /[ \t]*# ack:([A-Za-z0-9_,.-]+)[ \t]+([^ \t\r\n][^\r\n]*)(?:\r?\n|$)/y;
 var HEREDOC_RE = /<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/g;
 var SHELL_SINK_RE = /\b(ssh|bash|sh|zsh|dash|ksh|fish|sudo|doas|su|chroot|nsenter|qm\s+guest\s+exec|pct\s+exec|kubectl\s+exec|docker\s+exec|podman\s+exec)\b/;
 var GAP = "(?:\\s+-\\S+(?:\\s+[^\\s-]\\S*)??)*?\\s+";
@@ -885,9 +885,16 @@ function matches(rule, text) {
     return false;
   return !(rule.unless && rule.unless.test(text));
 }
+function ackLines(command) {
+  const lines = [];
+  ACK_LINE.lastIndex = 0;
+  for (let m;m = ACK_LINE.exec(command); )
+    lines.push(m);
+  return lines;
+}
 function parseAcks(command) {
   const acks = {};
-  for (const m of command.matchAll(ACK_RE)) {
+  for (const m of ackLines(command)) {
     for (const id of m[1].split(","))
       if (id)
         acks[id] = m[2].trim();
@@ -895,33 +902,8 @@ function parseAcks(command) {
   return acks;
 }
 function stripAcks(command) {
-  let out = "";
-  let at = 0;
-  for (const m of command.matchAll(ACK_RE)) {
-    let start = m.index;
-    let end = start + m[0].length;
-    if (command[end - 1] === "\r")
-      end--;
-    while (start > at && (command[start - 1] === " " || command[start - 1] === "\t"))
-      start--;
-    let dropBreakBefore = false;
-    if (start === 0 || command[start - 1] === `
-`) {
-      if (command.startsWith(`\r
-`, end))
-        end += 2;
-      else if (command[end] === `
-`)
-        end += 1;
-      else
-        dropBreakBefore = true;
-    }
-    out += command.slice(at, start);
-    if (dropBreakBefore)
-      out = out.replace(/\r?\n$/, "");
-    at = end;
-  }
-  return out + command.slice(at);
+  const last = ackLines(command).at(-1);
+  return last ? command.slice(last.index + last[0].length) : command;
 }
 function stripHeredocs(command) {
   const lines = command.split(`

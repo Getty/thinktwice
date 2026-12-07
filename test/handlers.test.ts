@@ -318,21 +318,50 @@ describe("verdict cache across an acknowledged resend", () => {
     expect(readdirSync(cacheDir(ctx))).toHaveLength(1);
   });
 
-  test("a trailing ack line does not change the key", async () => {
+  // The deny message asks for "this first line": a resend built from it is accepted and cached.
+  test("a resend built from the deny message's first line is accepted and hits the cache", async () => {
+    const ctx = context();
+    const command = "ssh db1 reboot";
+    const first = await stop(command, ctx);
+    expect(first.action).toBe("deny");
+    expect(first.reason).toContain("this first line");
+    const line = first.reason.match(/^ +(# ack:reboot <[^\n]*>)$/m)![1]!;
+    const resend = await stop(`${line.replace(/<[^\n]*>/, "approved by the user, host db1 checked")}\n${command}`, ctx);
+    expect(seen).toHaveLength(1);
+    expect(resend.verdicts).toEqual({ damage: { decision: "ack", cached: true } });
+    expect(resend.action).toBe("allow");
+    expect(resend.acked).toEqual(["reboot"]);
+  });
+
+  // k12: only a leading ack line counts. A trailing or middle one is text: it changes the key
+  // (it stays in the checked text) and acknowledges nothing, so the command is still denied.
+  test("a trailing ack line is text: its own key, nothing acknowledged", async () => {
     const ctx = context();
     await stop("ssh db1 reboot", ctx);
     const resend = await stop(`ssh db1 reboot\n${ACK}`, ctx);
-    expect(seen).toHaveLength(1);
-    expect(resend.verdicts.damage!.cached).toBe(true);
-    expect(readdirSync(cacheDir(ctx))).toHaveLength(1);
+    expect(seen).toHaveLength(2);
+    expect(resend.action).toBe("deny");
+    expect(resend.acked).toEqual([]);
+    expect(readdirSync(cacheDir(ctx))).toHaveLength(2);
   });
 
-  test("an ack line in the middle does not change the key", async () => {
+  test("an ack line after the first command line is text: its own key, nothing acknowledged", async () => {
     const ctx = context();
     await stop("echo before\nssh db1 reboot", ctx);
-    await stop(`echo before\n${ACK}\nssh db1 reboot`, ctx);
+    const resend = await stop(`echo before\n${ACK}\nssh db1 reboot`, ctx);
+    expect(seen).toHaveLength(2);
+    expect(resend.action).toBe("deny");
+    expect(resend.acked).toEqual([]);
+    expect(readdirSync(cacheDir(ctx))).toHaveLength(2);
+  });
+
+  test("an indented leading ack line and CRLF do not change the key", async () => {
+    const ctx = context();
+    await stop("ssh db1 reboot\r\nls", ctx);
+    const resend = await stop(`  \t${ACK}\r\nssh db1 reboot\r\nls`, ctx);
     expect(seen).toHaveLength(1);
-    expect(readdirSync(cacheDir(ctx))).toHaveLength(1);
+    expect(resend.verdicts.damage!.cached).toBe(true);
+    expect(resend.action).toBe("allow");
   });
 
   test("two ack lines, or one with an id list, do not change the key", async () => {
@@ -344,12 +373,21 @@ describe("verdict cache across an acknowledged resend", () => {
     expect(readdirSync(cacheDir(ctx))).toHaveLength(1);
   });
 
-  test("an ack comment on the command's own line does not change the key", async () => {
+  test("an ack comment on the command's own line is text: its own key, nothing acknowledged", async () => {
     const ctx = context();
     await stop("ssh db1 reboot", ctx);
-    await stop(`ssh db1 reboot ${ACK}`, ctx);
-    expect(seen).toHaveLength(1);
-    expect(readdirSync(cacheDir(ctx))).toHaveLength(1);
+    const resend = await stop(`ssh db1 reboot ${ACK}`, ctx);
+    expect(seen).toHaveLength(2);
+    expect(resend.action).toBe("deny");
+    expect(resend.acked).toEqual([]);
+    expect(readdirSync(cacheDir(ctx))).toHaveLength(2);
+  });
+
+  test("an empty line between the ack line and the command is part of the key", async () => {
+    const ctx = context();
+    await stop("ssh db1 reboot", ctx);
+    await stop(`${ACK}\n\nssh db1 reboot`, ctx);
+    expect(seen).toHaveLength(2);
   });
 
   test("a command that differs in real content still gets its own key", async () => {
@@ -385,8 +423,9 @@ describe("verdict cache across an acknowledged resend", () => {
     await stop("ssh db1 <<EOF\nreboot\nEOF", ctx);
     await stop(`${ACK}\nssh db1 <<EOF\nreboot\n\nEOF`, ctx);
     expect(seen).toHaveLength(2);
+    // the same heredoc as the first, now with a trailing ack: the ack is text, a third key
     await stop(`ssh db1 <<EOF\nreboot\nEOF\n${ACK}`, ctx);
-    expect(seen).toHaveLength(2);
+    expect(seen).toHaveLength(3);
   });
 });
 

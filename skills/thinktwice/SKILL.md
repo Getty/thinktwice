@@ -27,7 +27,11 @@ from a handler, an `Assessment`. Then act by the marker:
    ```
 
    The reason (15 characters or more) says who approved what and what you checked. It is
-   logged and the user reads it in `thinktwice log`.
+   logged and the user reads it in `thinktwice log`. The ack is a line of its own at the
+   very start of the command, before any other text; several ack lines may follow each
+   other. It starts exactly with `# ack:`, one space after the `#` (`#ack:` is plain
+   text), and needs a reason. Anywhere else (after the command, on a later line, in quotes,
+   in a heredoc body) `# ack:` is text: it acknowledges nothing and the rules check it.
 3. Otherwise stop and ask the user. Never write an ack to get past the rule: "needed for
    the task", "retrying" or a reason you did not verify is getting around it.
 
@@ -75,8 +79,8 @@ there is something to look at first:
 - `unless` excuses a match. `action`: `ack`, `block`, `ask` or a handler name; without
   one, the top-level `action` (the project file's over the user's), `ack` only when
   neither file sets one.
-- Rules see the command without its `# ack:` comments and without heredoc bodies, except
-  where the text before `<<` contains a word such as `ssh`, `bash`, `sh`, `sudo`,
+- Rules see the command without its leading `# ack:` lines and without heredoc bodies,
+  except where the text before `<<` contains a word such as `ssh`, `bash`, `sh`, `sudo`,
   `docker exec`, `kubectl exec`. A file name counts: `cat > deploy.sh <<EOF` keeps its
   body, `cat > notes.md <<EOF` drops it.
 - `miss` examples: the harmless commands that look alike (`git pushd`, `cat reboot.log`).
