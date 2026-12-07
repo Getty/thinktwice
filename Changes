@@ -20,3 +20,6 @@ Revision history for thinktwice
   - A README and a `thinktwice` skill for agents ship with the plugin: how
     to install, write rules and handlers, and what to do when a command is
     stopped.
+  - The rules check the whole command. The body of a quoted cat/tee
+    heredoc is left unchecked only when the command does nothing else; any
+    other line, such as running the written script, checks every body.

@@ -85,10 +85,12 @@ there is something to look at first:
 - `unless` excuses a match. `action`: `ack`, `block`, `ask` or a handler name; without
   one, the top-level `action` (the project file's over the user's), `ack` only when
   neither file sets one.
-- Rules see the command without its leading `# ack:` lines and without heredoc bodies,
-  except where the text before `<<` contains a word such as `ssh`, `bash`, `sh`, `sudo`,
-  `docker exec`, `kubectl exec`. A file name counts: `cat > deploy.sh <<EOF` keeps its
-  body, `cat > notes.md <<EOF` drops it.
+- Rules see the command without its leading `# ack:` lines. The body of a quoted
+  `cat`/`tee` heredoc (`cat > notes.md <<'EOF'`, `cat <<'EOF'`) is left out only when the
+  command does nothing else: ack lines and such heredocs only, blank lines allowed. With any
+  other line, every body is checked, so writing a script and running it in the same command
+  stops on a rule word in it. Writing a file in one command and running it in another are
+  two commands, each checked on its own.
 - `miss` examples: the harmless commands that look alike (`git pushd`, `cat reboot.log`).
 
 ## Writing a handler

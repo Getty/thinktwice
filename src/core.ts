@@ -18,10 +18,15 @@ export const ID_RE = /^[A-Za-z0-9_.-]+$/;
 // The reason starts with a non-blank; the line ends at LF, CRLF or the end, so a lone CR
 // (a line break to PowerShell) ends no ack line. `# ack:` is required: no empty match.
 const ACK_LINE = /[ \t]*# ack:([A-Za-z0-9_,.-]+)[ \t]+([^ \t\r\n][^\r\n]*)(?:\r?\n|$)/y;
-const HEREDOC_RE = /<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/g;
-// A heredoc fed to one of these carries real commands and is checked.
-const SHELL_SINK_RE =
-  /\b(ssh|bash|sh|zsh|dash|ksh|fish|sudo|doas|su|chroot|nsenter|qm\s+guest\s+exec|pct\s+exec|kubectl\s+exec|docker\s+exec|podman\s+exec)\b/;
+// The one heredoc start line whose body is only data, as a whole line:
+//   [indent] cat [> FILE | >> FILE] | tee [-a] [FILE], then <<[-] 'WORD' or "WORD", then the end.
+// FILE is a plain word from a fixed set of characters: no quote, $, backquote, parenthesis,
+// blank, `#`, `;`, `&`, `|`, `<`, `>` or backslash, so nothing on the line runs or ends early.
+const FILE = "[\\w./~@%+=,:-]+";
+const SAFE_HEREDOC = new RegExp(
+  `^[ \\t]*(?:cat(?:[ \\t]+>>?[ \\t]*${FILE})?|tee(?:[ \\t]+-a)?(?:[ \\t]+${FILE})?)` +
+    `[ \\t]+<<(-?)[ \\t]*(['"])([A-Za-z_][A-Za-z0-9_]*)\\2$`,
+);
 
 // Between the words of a `commands` entry: any number of options, each with
 // at most one value. `kubectl delete` so also finds `kubectl -n prod delete`.
@@ -127,27 +132,29 @@ export function stripAcks(command: string): string {
 }
 
 /**
- * Drop heredoc bodies that are only data (cat, tee, python, perl ...).
- * Bodies whose head line feeds a shell (ssh, bash, sudo, ... exec) stay.
+ * Drop the bodies of quoted cat/tee heredocs (SAFE_HEREDOC) when the command does nothing else:
+ * every line is such a heredoc (start line, body, WORD line) or blank. A body ends at the first
+ * line that is exactly WORD (with `<<-` after leading tabs). Any other line, or a body without
+ * an end, and the command is checked whole, every body included: a later line could run one.
+ * Start and end lines stay. One pass: each end is searched from its start line on.
  */
 export function stripHeredocs(command: string): string {
   const lines = command.split("\n");
   const out: string[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i++]!;
-    out.push(line);
-    for (const m of line.matchAll(HEREDOC_RE)) {
-      const keep = SHELL_SINK_RE.test(line.split("<<", 1)[0]!);
-      while (i < lines.length) {
-        const body = lines[i++]!;
-        if ((m[1] ? body.replace(/^\t+/, "") : body) === m[3]) {
-          out.push(body);
-          break;
-        }
-        if (keep) out.push(body);
-      }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (/^[ \t]*$/.test(line)) {
+      out.push(line);
+      continue;
     }
+    const m = SAFE_HEREDOC.exec(line);
+    if (!m) return command;
+    const tabs = m[1] === "-";
+    let end = i + 1;
+    while (end < lines.length && (tabs ? lines[end]!.replace(/^\t+/, "") : lines[end]) !== m[3]) end++;
+    if (end === lines.length) return command;
+    out.push(line, lines[end]!);
+    i = end;
   }
   return out.join("\n");
 }

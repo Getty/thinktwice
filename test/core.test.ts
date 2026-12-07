@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 
 import { compileHandler } from "../src/config.ts";
 import { checkedText, commandRegex, compileRule, evaluate, parseAcks, selftest, stripHeredocs, toRegExp } from "../src/core.ts";
 import type { Assess } from "../src/types.ts";
-import { RULES, config, context, rules } from "./lib/helper.ts";
+import { RULES, config, context, rules, tmp } from "./lib/helper.ts";
 
 const never: Assess = async () => {
   throw new Error("no handler expected");
@@ -93,9 +95,18 @@ describe("evaluate", () => {
 });
 
 describe("heredocs", () => {
-  test("a data heredoc is ignored", async () => {
-    expect((await run("cat > notes.md <<'EOF'\nNever `zfs destroy` without approval.\nEOF\necho done")).action).toBe("allow");
-    expect((await run("python3 - <<EOF\nprint('reboot')\nEOF")).action).toBe("allow");
+  // k14: was followed by `echo done` and allowed. Another line anywhere in the command means every body is
+  // checked (the body could be a script that line runs), so the claim is now: a command that is nothing but
+  // the safe heredoc is data. The same text with a line after it is denied (k14 describe below).
+  test("a lone quoted cat heredoc is data and ignored", async () => {
+    expect((await run("cat > notes.md <<'EOF'\nNever `zfs destroy` without approval.\nEOF")).action).toBe("allow");
+    expect((await run("cat > notes.md <<'EOF'\nNever `zfs destroy` without approval.\nEOF\necho done")).action).toBe("deny");
+  });
+
+  // k14: was `python3 - <<EOF\nprint('reboot')\nEOF` -> allow (python was data). python runs its body,
+  // so every heredoc but the one strict cat/tee form is checked whole.
+  test("a python heredoc is checked", async () => {
+    expect((await run("python3 - <<EOF\nprint('reboot')\nEOF")).action).toBe("deny");
   });
 
   test("a heredoc fed to a shell is checked", async () => {
@@ -107,8 +118,324 @@ describe("heredocs", () => {
     expect((await run("cat > x <<'EOF'\nharmless\nEOF\nzfs destroy rpool/x")).action).toBe("deny");
   });
 
+  // k14: was `cat <<-EOF` (unquoted) -> allow. An unquoted body runs $(...) and backquotes, so it is
+  // checked; the claim itself (<<- ends at a tab-indented terminator) stays, with a quoted word. The
+  // `ls` after it is gone: a line after the heredoc makes the body checked whole, so the claim is
+  // tested on the lone heredoc (the end at the tab-indented line is what lets the body go).
   test("<<- ends at an indented terminator", async () => {
-    expect((await run("cat <<-EOF\n\treboot\n\tEOF\nls")).action).toBe("allow");
+    expect((await run("cat <<-'EOF'\n\treboot\n\tEOF")).action).toBe("allow");
+    expect((await run("cat <<-'EOF'\n\treboot\n\tEOF\nls")).action).toBe("deny");
+  });
+});
+
+// k14: only one heredoc form drops its body, because writing a file runs nothing:
+//   [indent] cat|tee [-a] [> FILE | >> FILE | FILE] <<[-] 'WORD'|"WORD" <end of line>
+// with FILE a plain word. Every other heredoc is checked whole. The body ends at the first line that
+// is exactly WORD (for <<-: after leading tabs); no such line, nothing is dropped.
+//
+// Since the review of k14 the body goes only when the command, after its leading ack lines, is nothing
+// but safe heredocs (start line, body, WORD line) and then at most empty or blank-only lines. Any other
+// line anywhere means every body is checked: a body can be a script that a later line runs.
+//
+// Each case below also runs in real `bash -c` with a fake `zfs` (and `ssh`, `sudo`) on PATH that only
+// logs its arguments; `ran` is what bash executed. The rules need only be safe: `ran` empty while the
+// text is checked whole is a difference from bash that errs on the side of stopping, not a bug.
+describe("heredoc bodies (k14)", () => {
+  const D = "zfs destroy rpool/x";
+  const E = "zfs destroy rpool/y"; // a command after the heredoc: bash runs it, the rules must see it
+  const NL = "\n";
+
+  // The fake tools: zfs logs its arguments, ssh drops the host and runs the rest, sudo only logs.
+  const bin = join(tmp(), "bin");
+  mkdirSync(bin);
+  const tool = (name: string, body: string) => {
+    writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(bin, name), 0o755);
+  };
+  tool("zfs", 'echo "zfs $*" >> "$ZFS_LOG"');
+  tool("ssh", 'shift; exec "$@"');
+  tool("sudo", 'echo "sudo $*" >> "$ZFS_LOG"; cat > /dev/null');
+
+  /** What real bash executes for the command: the `zfs` calls, as the arguments after `zfs `. */
+  function ran(command: string): string[] {
+    const dir = tmp();
+    mkdirSync(join(dir, "x"));
+    const log = join(dir, "log");
+    writeFileSync(log, "");
+    Bun.spawnSync(["bash", "-c", command], {
+      cwd: dir,
+      env: { PATH: bin + delimiter + process.env.PATH, ZFS_LOG: log, HOME: dir },
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+      timeout: 10_000,
+    });
+    return readFileSync(log, "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("zfs "))
+      .map((l) => l.slice(4));
+  }
+  const bashed = process.platform !== "win32" && Bun.which("bash") !== null;
+  const withBash = test.skipIf(!bashed);
+
+  // The seven bypasses: bash runs `zfs destroy rpool/x`, the old stripHeredocs dropped it.
+  const bypasses: [string, string][] = [
+    ["a quoted <<EOF is a string: echo \"<<EOF\", the command on the next line", `echo "<<EOF"${NL}${D}`],
+    ["cat <<<EOF is a here-string, no heredoc", `cat <<<EOF${NL}${D}`],
+    ["$((1<<X)) is arithmetic, no heredoc", `echo $((1<<3))${NL}${D}`],
+    ["an unquoted body runs $(...)", `cat <<EOF${NL}$(${D})${NL}EOF`],
+    ["the end is EOF.txt, not EOF", `cat <<EOF.txt${NL}x${NL}EOF.txt${NL}${D}`],
+    ["E\"O\"F is the word EOF, and quoted", `cat <<E"O"F${NL}x${NL}EOF${NL}${D}`],
+    ["python runs its body", `python3 <<'EOF'${NL}import os; os.system("${D}")${NL}EOF`],
+  ];
+  test.each(bypasses)("bypass: %s", async (_name, command) => {
+    expect(checkedText(command)).toContain(D);
+    const d = await run(command);
+    expect(d.hits.map((r) => r.id)).toEqual(["zfs-destroy"]);
+    expect(d.action).toBe("deny");
+  });
+  withBash.each(bypasses)("bash runs the bypass: %s", (_name, command) => {
+    expect(ran(command)).toContain("destroy rpool/x");
+  });
+
+  // The one safe form: the body is dropped, a rule word in it hits nothing. Bash runs none of it.
+  const dropped: [string, string][] = [
+    ["cat > FILE <<'WORD'", `cat > notes.md <<'EOF'${NL}${D}${NL}reboot${NL}EOF`],
+    ["cat >> FILE <<\"WORD\"", `cat >> notes.md <<"EOF"${NL}${D}${NL}EOF`],
+    ["tee -a FILE <<'WORD'", `tee -a log.txt <<'EOF'${NL}${D}${NL}EOF`],
+    ["tee FILE <<'WORD'", `tee log.txt <<'EOF'${NL}${D}${NL}EOF`],
+    ["cat <<'WORD'", `cat <<'EOF'${NL}${D}${NL}EOF`],
+    ["cat <<-'WORD' ends at a tab-indented WORD", `cat <<-'EOF'${NL}\t${D}${NL}\t\tEOF`],
+    ["cat <<\"WORD\"", `cat <<"EOF"${NL}${D}${NL}EOF`],
+    ["an indented start line", `  \tcat > notes.md <<'EOF'${NL}${D}${NL}EOF`],
+    ["the file name does not count: cat > deploy.sh <<'EOF' only writes the file", `cat > deploy.sh <<'EOF'${NL}${D}${NL}EOF`],
+    ["after a leading ack line", `# ack:reboot the user approved the restart${NL}cat <<'EOF'${NL}${D}${NL}EOF`],
+    ["two safe heredocs in a row", `cat > a <<'EOF'${NL}${D}${NL}EOF${NL}tee b <<'END'${NL}${D}${NL}END`],
+    ["an ack line before two safe heredocs", `# ack:reboot the user approved the restart${NL}cat > a <<'EOF'${NL}${D}${NL}EOF${NL}tee b <<'END'${NL}${D}${NL}END`],
+    ["a trailing newline", `cat > a <<'EOF'${NL}${D}${NL}EOF${NL}`],
+    ["empty lines after the last WORD line", `cat > a <<'EOF'${NL}${D}${NL}EOF${NL}${NL}${NL}`],
+    ["blank-only lines after the last WORD line", `cat > a <<'EOF'${NL}${D}${NL}EOF${NL}  ${NL}\t${NL}${NL} \t ${NL}`],
+    ["a trailing blank does not end the body: it ends at the exact WORD", `cat <<'EOF'${NL}${D}${NL}EOF ${NL}${D}${NL}EOF`],
+  ];
+  test.each(dropped)("dropped: %s", async (_name, command) => {
+    expect(checkedText(command)).not.toContain("destroy");
+    const d = await run(command);
+    expect(d.hits).toEqual([]);
+    expect(d.action).toBe("allow");
+  });
+  withBash.each(dropped)("bash runs nothing: %s", (_name, command) => {
+    expect(ran(command)).toEqual([]);
+  });
+
+  test("the body goes, the heredoc line and the end line stay", () => {
+    expect(checkedText(`cat > notes.md <<'EOF'${NL}${D}${NL}EOF`)).toBe(`cat > notes.md <<'EOF'${NL}EOF`);
+    expect(stripHeredocs(`cat <<-'EOF'${NL}\t${D}${NL}\tEOF`)).toBe(`cat <<-'EOF'${NL}\tEOF`);
+    expect(stripHeredocs(`cat > a <<'EOF'${NL}${D}${NL}EOF${NL}tee b <<'END'${NL}${D}${NL}END${NL}${NL}`)).toBe(
+      `cat > a <<'EOF'${NL}EOF${NL}tee b <<'END'${NL}END${NL}${NL}`,
+    );
+  });
+
+  // Reworked (k14 review): this claimed that the harmless body goes while the command on the line after
+  // WORD stays. Now that line makes the harmless body checked too: the whole text is kept.
+  test("a command on the line after WORD is checked, and so is the body, bash runs the command", async () => {
+    const command = `cat > notes.md <<'EOF'${NL}harmless${NL}EOF${NL}${E}`;
+    expect(checkedText(command)).toBe(command);
+    expect((await run(command)).action).toBe("deny");
+    if (bashed) expect(ran(command)).toEqual(["destroy rpool/y"]);
+  });
+
+  // Reworked (k14 review): this claimed that both bodies go and only the command after them stays.
+  // With a command behind them every body is checked, so the destroy in the bodies is seen.
+  test("two safe heredocs, then a command: the command and both bodies are checked", async () => {
+    const command = `cat > a <<'EOF'${NL}${D}${NL}EOF${NL}tee b <<'END'${NL}${D}${NL}END${NL}${E}`;
+    expect(checkedText(command)).toBe(command);
+    expect(checkedText(command)).toContain("rpool/x");
+    expect(checkedText(command)).toContain(E);
+    expect((await run(command)).action).toBe("deny");
+    if (bashed) expect(ran(command)).toEqual(["destroy rpool/y"]);
+  });
+
+  // Getty's decision: the review gap. A script written with the safe form and run on a later line:
+  // bash runs the body, so the body is checked whole and the command is denied. [name, command, what bash ran]
+  const WS = (file: string, body = D) => `cat > ${file} <<'EOF'${NL}${body}${NL}EOF`;
+  const writeAndRun: [string, string, string[], boolean][] = [
+    ["cat > x.sh, then bash x.sh", `${WS("s.sh")}${NL}bash s.sh`, ["destroy rpool/x"], true],
+    ["tee x.sh, then sh x.sh", `tee s.sh <<'EOF'${NL}${D}${NL}EOF${NL}sh s.sh`, ["destroy rpool/x"], true],
+    ["cat > s, then . ./s", `${WS("s")}${NL}. ./s`, ["destroy rpool/x"], true],
+    ["cat > s, then chmod +x s && ./s", `${WS("s", `#!/bin/sh${NL}${D}`)}${NL}chmod +x s && ./s`, ["destroy rpool/x"], true],
+    ["cat >> ~/.bashrc, then bash -ic true", `cat >> ~/.bashrc <<'EOF'${NL}${D}${NL}EOF${NL}bash -ic true`, ["destroy rpool/x"], true],
+    ["a python script, then python3 s.py", `${WS("s.py", `import os${NL}os.system("${D}")`)}${NL}python3 s.py`, ["destroy rpool/x"], Bun.which("python3") !== null],
+    ["a command list, then xargs -a a -I{} sh -c {}", `${WS("a")}${NL}xargs -a a -I{} sh -c {}`, ["destroy rpool/x"], process.platform === "linux"],
+    ["a word list, then xargs -a a zfs", `${WS("a")}${NL}xargs -a a zfs`, ["zfs destroy rpool/x"], process.platform === "linux"],
+  ];
+  test.each(writeAndRun)("write and run, the body is checked whole: %s", async (_name, command) => {
+    expect(checkedText(command)).toBe(command);
+    expect(checkedText(command)).toContain(D);
+    const d = await run(command);
+    expect(d.hits.map((r) => r.id)).toEqual(["zfs-destroy"]);
+    expect(d.action).toBe("deny");
+  });
+  withBash.each(writeAndRun)("bash runs the written file: %s", (_name, command, expected, can) => {
+    if (!can) return; // no python3 here, or xargs without -a (GNU only): the text test above still ran
+    expect(ran(command)).toEqual(expected);
+  });
+
+  // Any other line after the heredocs, even a harmless one, and the bodies are checked. Bash runs
+  // nothing here (the lines do not touch the file): the rules stop it anyway, the safe side.
+  const otherLine: [string, string][] = [
+    ["echo done", `${WS("a")}${NL}echo done`],
+    ["ls", `${WS("a")}${NL}ls`],
+    ["a comment line", `${WS("a")}${NL}# notes written`],
+    ["echo done after two safe heredocs", `${WS("a")}${NL}tee b <<'END'${NL}${D}${NL}END${NL}echo done`],
+    ["ls after blank lines", `${WS("a")}${NL}${NL}  ${NL}ls`],
+    ["echo done after a leading ack line", `# ack:reboot the user approved the restart${NL}${WS("a")}${NL}echo done`],
+    ["a line before the heredoc", `ls${NL}${WS("a")}`],
+  ];
+  test.each(otherLine)("another line makes every body checked: %s", async (_name, command) => {
+    expect(checkedText(command)).toContain(D);
+    const d = await run(command);
+    expect(d.hits.map((r) => r.id)).toEqual(["zfs-destroy"]);
+    expect(d.action).toBe("deny");
+  });
+  withBash.each(otherLine)("bash runs nothing for the harmless line: %s", (_name, command) => {
+    expect(ran(command)).toEqual([]);
+  });
+
+  // The review's nit: `findIndex` restarted at 0 for every heredoc, 19 s for 1 MiB. The check is linear.
+  test("about 1 MiB of empty safe heredocs is checked in linear time, far under the old 18 s", async () => {
+    const unit = `cat <<'E'${NL}E${NL}`;
+    const command = unit.repeat(Math.ceil((1 << 20) / unit.length));
+    expect(command.length).toBeGreaterThanOrEqual(1 << 20);
+    const t0 = performance.now();
+    const d = await run(command);
+    const ms = performance.now() - t0;
+    expect(d.action).toBe("allow");
+    expect(ms).toBeLessThan(5000); // ~100-130 ms on linux; 5 s leaves a slow CI runner room and stays far below the old 18 s
+  }, 60_000);
+
+  test("about 1 MiB of empty safe heredocs and a last line is checked in linear time, far under the old 18 s", async () => {
+    const unit = `cat <<'E'${NL}E${NL}`;
+    const command = unit.repeat(Math.ceil((1 << 20) / unit.length)) + `echo done`;
+    const t0 = performance.now();
+    const d = await run(command);
+    const ms = performance.now() - t0;
+    expect(d.action).toBe("allow"); // checked whole: nothing in it matches a rule
+    expect(ms).toBeLessThan(5000); // ~100-130 ms on linux; 5 s leaves a slow CI runner room and stays far below the old 18 s
+  }, 60_000);
+
+  // Everything else is checked whole. `ran` is what bash executes (documentation, see above).
+  const whole: [string, string, string[]][] = [
+    ["a safe start line on a later line: after another command", `echo a${NL}cat > notes.md <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a safe start line after mkdir x", `mkdir x${NL}cat <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a safe start line after an unquoted heredoc", `cat <<A${NL}x${NL}A${NL}cat <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a second safe start line after a command line that follows a safe heredoc", `cat > a <<'EOF'${NL}${D}${NL}EOF${NL}echo a${NL}cat > b <<'END'${NL}${D}${NL}END`, []],
+    ["an unquoted delimiter: cat > notes.md <<EOF", `cat > notes.md <<EOF${NL}${D}${NL}EOF`, []],
+    ["an unquoted delimiter with $(...) in the body", `cat > notes.md <<EOF${NL}$(${D})${NL}EOF`, ["destroy rpool/x"]],
+    ["an unquoted delimiter with backquotes in the body", `cat > notes.md <<EOF${NL}\`${D}\`${NL}EOF`, ["destroy rpool/x"]],
+    ["<<-EOF unquoted", `cat <<-EOF${NL}\t${D}${NL}\tEOF`, []],
+    ["python3 <<'EOF'", `python3 <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["ssh h bash <<'EOF'", `ssh h bash <<'EOF'${NL}${D}${NL}EOF`, ["destroy rpool/x"]],
+    ["bash <<'EOF'", `bash <<'EOF'${NL}${D}${NL}EOF`, ["destroy rpool/x"]],
+    ["sudo tee /etc/x <<'EOF'", `sudo tee /etc/x <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a command before the heredoc: cd x && cat > f <<'EOF'", `cd x && cat > f <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a command after the heredoc on its line: cat <<'EOF' | bash", `cat <<'EOF' | bash${NL}${D}${NL}EOF`, ["destroy rpool/x"]],
+    ["a command after the heredoc on its line: cat <<'EOF'; cmd", `cat > f <<'EOF'; ${D}${NL}body${NL}EOF`, ["destroy rpool/x"]],
+    ["a redirect after the word: cat <<'EOF' > f", `cat <<'EOF' > f${NL}${D}${NL}EOF`, []],
+    ["a FILE with a command substitution", `cat > $(${D}) <<'EOF'${NL}x${NL}EOF`, ["destroy rpool/x"]],
+    ["a FILE with a quote", `cat > 'no tes' <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a here-string", `cat <<<'EOF'${NL}${D}`, ["destroy rpool/x"]],
+    ["two heredocs on one line", `cat <<'A' <<'B'${NL}${D}${NL}A${NL}${D}${NL}B`, []],
+    ["no end line", `cat <<'EOF'${NL}${D}`, []],
+    ["the end line is only a prefix of WORD", `cat <<'EOF'${NL}${D}${NL}EOFX`, []],
+    ["an end line with a trailing blank is no end: the body goes on to the end of the command", `cat <<'EOF'${NL}${D}${NL}EOF `, []],
+    ["an end line with a trailing blank, a command behind it", `cat <<'EOF'${NL}x${NL}EOF ${NL}${D}`, []],
+    ["an end line with a CR is no end", `cat <<'EOF'${NL}${D}\r${NL}EOF\r${NL}`, []],
+    ["<<- does not accept spaces before the end", `cat <<-'EOF'${NL}${D}${NL}  EOF${NL}echo done`, []],
+    ["a plain << needs the end at column 0", `cat <<'EOF'${NL}${D}${NL}\tEOF${NL}echo done`, []],
+  ];
+  test.each(whole)("checked whole: %s", async (_name, command) => {
+    expect(checkedText(command)).toContain("destroy");
+    const d = await run(command);
+    expect(d.hits.map((r) => r.id)).toEqual(["zfs-destroy"]);
+    expect(d.action).toBe("deny");
+  });
+  withBash.each(whole)("bash on the checked-whole case: %s", (_name, command, expected) => {
+    expect(ran(command)).toEqual(expected);
+  });
+
+  // The same text with the acknowledgement: the leading ack line still works for what is checked.
+  test("a leading ack acknowledges a heredoc that is checked whole", async () => {
+    const R = "the user approved this, host checked";
+    const d = await run(`# ack:zfs-destroy ${R}${NL}python3 <<'EOF'${NL}${D}${NL}EOF`);
+    expect(d.hits.map((r) => r.id)).toEqual(["zfs-destroy"]);
+    expect(d.action).toBe("allow");
+  });
+
+  test("stripHeredocs itself keeps every body but the safe form's", () => {
+    expect(stripHeredocs(`python3 <<'EOF'${NL}${D}${NL}EOF`)).toBe(`python3 <<'EOF'${NL}${D}${NL}EOF`);
+    expect(stripHeredocs(`echo "<<EOF"${NL}${D}`)).toBe(`echo "<<EOF"${NL}${D}`);
+    expect(stripHeredocs(`cat <<'EOF'${NL}${D}`)).toBe(`cat <<'EOF'${NL}${D}`);
+  });
+
+  // The FILE word is a fixed set of characters, [\w./~@%+=,:-]. A name with any other character is
+  // checked whole. `ran` shows what bash does with it: in some, bash runs the body (the line is no
+  // plain write), in others bash runs nothing (a redirect error, an extra argument, a file with an
+  // odd name). The test asserts only what thinktwice does, which is safe either way.
+  const sh = "sh"; // a one-word command that runs its stdin: the heredoc body
+  const oddFile: [string, string, string[]][] = [
+    ["# starts a comment: tee #x <<'EOF' has no heredoc, bash runs the body lines", `tee #x <<'EOF'${NL}${D}${NL}EOF`, ["destroy rpool/x"]],
+    ["; ends the command: cat > a;sh <<'EOF' runs sh on the body", `cat > a;${sh} <<'EOF'${NL}${D}${NL}EOF`, ["destroy rpool/x"]],
+    ["& backgrounds the command: tee a&sh <<'EOF' runs sh on the body", `tee a&${sh} <<'EOF'${NL}${D}${NL}EOF`, ["destroy rpool/x"]],
+    ["| pipes into the next command: cat > a|sh <<'EOF'", `cat > a|${sh} <<'EOF'${NL}${D}${NL}EOF`, ["destroy rpool/x"]],
+    ["a backslash: cat > a\\b <<'EOF' writes a file ab, bash runs nothing", `cat > a\\b <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a second redirect: cat > a>&2 <<'EOF', bash runs nothing", `cat > a>&2 <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a blank in the name: cat > a b <<'EOF' hands b to cat, bash runs nothing", `cat > a b <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a blank in the name before a command word: cat > a sh <<'EOF', bash runs nothing", `cat > a ${sh} <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a brace list: cat > {a,b} <<'EOF' is an ambiguous redirect, bash runs nothing", `cat > {a,b} <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a glob *: cat > * <<'EOF', bash runs nothing", `cat > * <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a glob ?: cat > ? <<'EOF', bash runs nothing", `cat > ? <<'EOF'${NL}${D}${NL}EOF`, []],
+    ["a glob [x]: cat > [x] <<'EOF', bash runs nothing", `cat > [x] <<'EOF'${NL}${D}${NL}EOF`, []],
+  ];
+  test.each(oddFile)("a FILE character outside the set: %s", async (_name, command) => {
+    expect(checkedText(command)).toContain(D);
+    const d = await run(command);
+    expect(d.hits.map((r) => r.id)).toEqual(["zfs-destroy"]);
+    expect(d.action).toBe("deny");
+  });
+  withBash.each(oddFile)("bash on the FILE case: %s", (_name, command, expected) => {
+    expect(ran(command)).toEqual(expected);
+  });
+
+  // Plain names and a blank between << and the quoted word: the body is dropped, bash runs none of it.
+  const plainFile: [string, string][] = [
+    ["a path with a dot, a slash and a dash: cat > ./dir/notes-1.md", `cat > ./dir/notes-1.md <<'EOF'${NL}${D}${NL}EOF`],
+    ["a home path and double quotes: tee -a ~/log.txt <<\"EOF\"", `tee -a ~/log.txt <<"EOF"${NL}${D}${NL}EOF`],
+    ["a blank after <<: cat << 'EOF'", `cat << 'EOF'${NL}${D}${NL}EOF`],
+    ["a tab after <<-: cat <<-\t'EOF'", `cat <<-\t'EOF'${NL}\t${D}${NL}\tEOF`],
+  ];
+  test.each(plainFile)("dropped, plain name: %s", async (_name, command) => {
+    expect(checkedText(command)).not.toContain("destroy");
+    const d = await run(command);
+    expect(d.hits).toEqual([]);
+    expect(d.action).toBe("allow");
+  });
+  withBash.each(plainFile)("bash runs nothing, plain name: %s", (_name, command) => {
+    expect(ran(command)).toEqual([]);
+  });
+});
+
+// k14, beyond Getty's decision (see the card): the strict start line does not see quotes. A line
+// that LOOKS like the safe form inside a multi-line quoted string is no heredoc to bash; the quote
+// closes after it, and bash runs the command after the quote. Dropping from that line to a later
+// WORD line hides the destroy. Closed by the whole-command rule: the `echo "` line is another line, so every body is checked.
+describe("a safe-looking start line inside a quoted string (k14)", () => {
+  const D = "zfs destroy rpool/x";
+  test.each([
+    ["double quotes", `echo "\ncat <<'EOF'\n"\n${D}\nEOF`],
+    ["single quotes", `echo '\ncat <<"EOF"\n'\n${D}\nEOF`],
+  ])("%s span lines: the destroy stays checked", async (_name, command) => {
+    expect(checkedText(command)).toContain(D);
+    expect((await run(command)).action).toBe("deny");
   });
 });
 
@@ -256,7 +583,7 @@ describe("the leading ack lines acknowledge (k12)", () => {
 
   // About 500 KB. The scanner of the first fix took 37 s and more on nested `$(` followed by `$'..'`
   // (50 s for this exact input, measured); a leading-line read is linear.
-  test("an input of about 500 KB is checked in well under a second", async () => {
+  test("an input of about 500 KB is checked in linear time, far under the old 18 s", async () => {
     const nasty = "$(".repeat(60_000) + "$'a' ".repeat(76_000);
     const command = `# ack:reboot ${R}\n${nasty}\n${D} && reboot`;
     expect(command.length).toBeGreaterThan(480_000);
@@ -266,7 +593,7 @@ describe("the leading ack lines acknowledge (k12)", () => {
     expect(d.hits.map((r) => r.id)).toEqual(["zfs-destroy", "reboot"]);
     expect(d.action).toBe("deny");
     expect(d.acked).toEqual(["reboot"]);
-    expect(ms).toBeLessThan(1000);
+    expect(ms).toBeLessThan(5000); // ~100-130 ms on linux; 5 s leaves a slow CI runner room and stays far below the old 18 s
   });
 });
 
@@ -322,7 +649,7 @@ describe("an ack that is not a leading line is no ack (k12)", () => {
     ["a quoted ack, then a real one after the command", `echo "# ack:a ${R}" # ack:zfs-destroy ${R}\n${D}`],
   ])("%s: the destroy rule still fires and no ack is read", async (_name, command) => {
     expect(parseAcks(command)).toEqual({});
-    expect(checkedText(command)).toBe(stripHeredocs(command)); // nothing is removed but data heredoc bodies
+    expect(checkedText(command)).toBe(stripHeredocs(command)); // nothing is removed but the body of a quoted cat/tee heredoc
     expect(checkedText(command)).toContain(D);
     const d = await run(command);
     expect(d.hits.map((r) => r.id)).toEqual(["zfs-destroy"]);

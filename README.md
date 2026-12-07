@@ -164,12 +164,23 @@ commands to a URL or starts a program. Read it before working in a repository yo
 | `check` | what to look at before acknowledging; shown with the refusal |
 | `examples` | `hit` and `miss`: commands the rule must and must not match, for `thinktwice selftest` |
 
-What the rules see: the whole command, minus its leading `# ack:` lines and minus heredoc
-bodies, except where the text before the `<<` on that line contains one of these words:
-`ssh`, `bash`, `sh`, `zsh`, `dash`, `ksh`, `fish`, `sudo`, `doas`, `su`, `chroot`, `nsenter`,
-`qm guest exec`, `pct exec`, `kubectl exec`, `docker exec`, `podman exec`. Those bodies
-are checked as commands. The words are matched as words anywhere before the `<<`, so a file
-name counts too: `cat > notes.md <<EOF` drops its body, `cat > deploy.sh <<EOF` keeps it.
+What the rules see: the whole command, minus its leading `# ack:` lines and minus the
+bodies of one kind of heredoc, but only when the command does nothing else. That heredoc is a
+line of its own with `cat` or `tee` and a quoted end word, such as `cat <<'EOF'`,
+`cat > notes.md <<'EOF'`, `cat >> log <<"EOF"` or `tee -a log.txt <<'EOF'`; its body ends at
+the first line that is exactly the end word (with `<<-`, leading tabs are allowed). Bodies are
+left out only when, after the ack lines, the command is nothing but such heredocs, with empty
+or blank lines before, between and after them. With any other line, wherever it stands, every
+body is checked with the rest: that covers writing a script and running it in the same command.
+Every other heredoc is checked whole too: an unquoted one (its body runs `$(...)`),
+one fed to `python`, `ssh`, `bash` or `sudo tee`, one with anything else on its line, a
+here-string `<<<`, or one without an end line. Notes that mention a rule word go in a
+`cat > FILE <<'EOF'` sent as a command of its own. Writing a file in one command and running
+it in another are two commands; thinktwice sees each on its own and cannot tie the run to
+what was written. A file written by a lone safe heredoc and run by something else (a file in
+`cron.d`, a git hook, a shell rc read by a later session) is checked only by its path on the
+start line, never by its body. thinktwice matches text, so arguments put together at run time
+are not seen either: `xargs -a FILE zfs` runs `zfs destroy …` from the file unseen.
 
 An ack is a line of its own at the very start of the command, before any other text:
 `# ack:<id> <reason>`, indented or not; several such lines may follow each other. It starts

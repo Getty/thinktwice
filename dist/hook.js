@@ -801,8 +801,8 @@ var MIN_REASON = 15;
 var BUILTIN_ACTIONS = ["ack", "block", "ask"];
 var ID_RE = /^[A-Za-z0-9_.-]+$/;
 var ACK_LINE = /[ \t]*# ack:([A-Za-z0-9_,.-]+)[ \t]+([^ \t\r\n][^\r\n]*)(?:\r?\n|$)/y;
-var HEREDOC_RE = /<<(-?)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/g;
-var SHELL_SINK_RE = /\b(ssh|bash|sh|zsh|dash|ksh|fish|sudo|doas|su|chroot|nsenter|qm\s+guest\s+exec|pct\s+exec|kubectl\s+exec|docker\s+exec|podman\s+exec)\b/;
+var FILE = "[\\w./~@%+=,:-]+";
+var SAFE_HEREDOC = new RegExp(`^[ \\t]*(?:cat(?:[ \\t]+>>?[ \\t]*${FILE})?|tee(?:[ \\t]+-a)?(?:[ \\t]+${FILE})?)` + `[ \\t]+<<(-?)[ \\t]*(['"])([A-Za-z_][A-Za-z0-9_]*)\\2$`);
 var GAP = "(?:\\s+-\\S+(?:\\s+[^\\s-]\\S*)??)*?\\s+";
 
 class RuleError extends Error {
@@ -909,22 +909,23 @@ function stripHeredocs(command) {
   const lines = command.split(`
 `);
   const out = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i++];
-    out.push(line);
-    for (const m of line.matchAll(HEREDOC_RE)) {
-      const keep = SHELL_SINK_RE.test(line.split("<<", 1)[0]);
-      while (i < lines.length) {
-        const body = lines[i++];
-        if ((m[1] ? body.replace(/^\t+/, "") : body) === m[3]) {
-          out.push(body);
-          break;
-        }
-        if (keep)
-          out.push(body);
-      }
+  for (let i = 0;i < lines.length; i++) {
+    const line = lines[i];
+    if (/^[ \t]*$/.test(line)) {
+      out.push(line);
+      continue;
     }
+    const m = SAFE_HEREDOC.exec(line);
+    if (!m)
+      return command;
+    const tabs = m[1] === "-";
+    let end = i + 1;
+    while (end < lines.length && (tabs ? lines[end].replace(/^\t+/, "") : lines[end]) !== m[3])
+      end++;
+    if (end === lines.length)
+      return command;
+    out.push(line, lines[end]);
+    i = end;
   }
   return out.join(`
 `);
