@@ -3,7 +3,8 @@
 A pause before risky shell commands, for Claude Code. thinktwice is a `PreToolUse` hook
 on the Bash tool: when one of your rules matches the text of a command, the command is
 stopped and the agent reads why. Claude Code documents a hook's refusal as binding in
-every permission mode, bypass included (not yet run with thinktwice).
+every permission mode, bypass included (seen with thinktwice in a headless session, in
+`default` and `bypassPermissions` mode).
 
 - **Your rules decide, not a model.** A rule is a regex or a list of commands. Whether a
   command is stopped is decided by matching its text, nothing else.
@@ -86,8 +87,16 @@ state, `ensure` installs it by hand.
 
 The hook line is built for Linux, macOS and Windows (the getty-bun starters). What has run
 so far, on Linux only: `dist/hook.js` through `getty-bun.sh run`, fed a `PreToolUse`
-payload recorded from Claude Code and a hand-written Codex one (`test/entry.test.ts`). The
-hook has not yet run inside a Claude Code session; that live run is still to come.
+payload recorded from Claude Code and a hand-written Codex one (`test/entry.test.ts`); and
+the plugin in a headless Claude Code 2.1.337 session (`claude -p --plugin-dir`), in the
+`default` and `bypassPermissions` permission modes alike: a `block` rule stopped its
+command and the agent read the reason, an `ack` rule stopped its command until it was sent
+again with the `# ack:` line, an `ask` rule ended as a denial with the reason, a harmless
+command ran. Claude Code put `PreToolUse:Bash hook error:` in front of the `block` and
+`ack` refusals, though the hook had ended cleanly; the `ask` denials carried the bare
+reason, without that prefix. Not yet run: macOS, Windows, Codex, an interactive session
+(for every action, not only the permission prompt of an `ask` rule), the other permission
+modes, the plugin installed from a marketplace, and a handler in a live session.
 
 ## Configuration
 
@@ -178,7 +187,7 @@ acknowledges nothing, and the rules check it with the rest.
 |---|---|
 | `ack` | Refused once, with `why` and `check`. The agent sends the same command again with a first line `# ack:<id> <reason>` (several rules: `# ack:publish,git-discard <reason>`); the reason needs at least 15 characters. Then it runs. |
 | `block` | Refused; no acknowledgement helps. The user runs it themselves (`! <command>`). |
-| `ask` | Handed to Claude Code's permission prompt, with `why` (documented by Claude Code: the user confirms; in a `-p` run, where nobody can answer, the call is denied; not yet run with thinktwice). |
+| `ask` | Handed to Claude Code's permission prompt, with `why` (documented by Claude Code: the user confirms; in a `-p` run, where nobody can answer, the call is denied, with `why`: seen with thinktwice; the interactive prompt not yet run with thinktwice). |
 | `<handler>` | The handler's answer decides: `deny` is `block`, `ack` and `ask` as above, `allow` runs the command (only with `mayAllow`, otherwise it is `ack`). |
 
 When several rules match, `block` wins over everything, a missing acknowledgement over

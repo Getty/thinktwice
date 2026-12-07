@@ -11,6 +11,11 @@ at. A refusal is the user speaking in advance, not an obstacle to route around.
 
 ## A command was stopped
 
+A refusal may arrive prefixed with `PreToolUse:Bash hook error:`. When the text after it
+starts with `thinktwice:`, that is Claude Code's wording for a clean refusal and the hook
+works; a `getty-bun: ` or `agent-bun-runtime: ` line there is a real failure: see "The
+hook itself fails".
+
 Read the whole refusal: each `[id]` names a rule, its `why`, its `Check first:` points and,
 from a handler, an `Assessment`. Then act by the marker:
 
@@ -45,9 +50,10 @@ next to `⚠` rules stays refused however the `⚠` rules are acknowledged.
 
 **`needs the user's confirmation`** (action `ask`)
 
-The user decides in the permission prompt (documented by Claude Code, not yet run with
-thinktwice). A denial there is the answer; do not resend. Under Codex an `ask` arrives as
-a refusal: the user runs the command themselves.
+The user decides in the permission prompt (documented by Claude Code; the prompt not yet
+run with thinktwice). In a headless run (`claude -p`) nobody can answer and the call
+arrives denied, with the reason (seen with thinktwice). A denial is the answer; do not
+resend. Under Codex an `ask` arrives as a refusal: the user runs the command themselves.
 
 **`Assessment (<handler>): unavailable (…)`**: the handler failed; its `onError` chose the
 outcome. Report the failure to the user if it repeats.
