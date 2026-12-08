@@ -96,6 +96,15 @@ export function compileHandler(name: string, raw: unknown): Handler {
       throw new ConfigError(`handler '${name}': '${key}' is a string`);
     }
   }
+  if (r.parse !== undefined) {
+    if (r.parse !== "json") throw new ConfigError(`handler '${name}': parse must be 'json'`);
+    if (!r.reasonPath && !r.decisionPath) {
+      throw new ConfigError(`handler '${name}': parse needs reasonPath or decisionPath`);
+    }
+    if (r.reasonPath && r.decisionPath && r.reasonPath !== r.decisionPath) {
+      throw new ConfigError(`handler '${name}': with parse, reasonPath and decisionPath must be the same path`);
+    }
+  }
   return {
     ...(r as object),
     type: r.type,

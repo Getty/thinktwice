@@ -505,6 +505,16 @@ function compileHandler(name, raw) {
       throw new ConfigError(`handler '${name}': '${key}' is a string`);
     }
   }
+  if (r.parse !== undefined) {
+    if (r.parse !== "json")
+      throw new ConfigError(`handler '${name}': parse must be 'json'`);
+    if (!r.reasonPath && !r.decisionPath) {
+      throw new ConfigError(`handler '${name}': parse needs reasonPath or decisionPath`);
+    }
+    if (r.reasonPath && r.decisionPath && r.reasonPath !== r.decisionPath) {
+      throw new ConfigError(`handler '${name}': with parse, reasonPath and decisionPath must be the same path`);
+    }
+  }
   return {
     ...r,
     type: r.type,
@@ -1040,6 +1050,23 @@ function dig(obj, path) {
   }
   return node;
 }
+function parsed(handler, answer) {
+  const path = handler.reasonPath || handler.decisionPath;
+  if (typeof answer === "string")
+    throw new HandlerError("the answer is not JSON, but reasonPath or decisionPath is set");
+  let found = dig(answer, path);
+  if (typeof found === "string") {
+    try {
+      found = JSON.parse(found);
+    } catch {
+      throw new HandlerError(`the text at '${path}' is not JSON`);
+    }
+  }
+  if (typeof found !== "object" || found === null || !(("decision" in found) || ("reason" in found))) {
+    throw new HandlerError(`the JSON at '${path}' carries neither 'decision' nor 'reason'`);
+  }
+  return found;
+}
 function interpret(handler, answer) {
   if (typeof answer === "string") {
     try {
@@ -1048,9 +1075,11 @@ function interpret(handler, answer) {
         answer = decoded;
     } catch {}
   }
+  if (handler.parse === "json")
+    answer = parsed(handler, answer);
   let decision;
   let reason;
-  if (handler.reasonPath || handler.decisionPath) {
+  if (!handler.parse && (handler.reasonPath || handler.decisionPath)) {
     if (typeof answer === "string")
       throw new HandlerError("the answer is not JSON, but reasonPath or decisionPath is set");
     reason = handler.reasonPath ? dig(answer, handler.reasonPath) : "";
@@ -1063,7 +1092,7 @@ function interpret(handler, answer) {
     decision = "ack";
     reason = answer;
   } else {
-    throw new HandlerError("the answer carries neither 'decision' nor 'reason' (set reasonPath for other formats)");
+    throw new HandlerError("the answer carries neither 'decision' nor 'reason'");
   }
   const d = String(decision).trim().toLowerCase();
   if (!DECISIONS.includes(d))

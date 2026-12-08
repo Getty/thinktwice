@@ -25,6 +25,10 @@ Revision history for thinktwice
   - A handler's MCP server is looked up for the start folder first
     (`.mcp.json`, `~/.claude.json` projects), then for the project; a stdio
     server runs in the start folder.
+  - Handler option `parse: "json"`: the model's verdict at `reasonPath` or
+    `decisionPath` is read as JSON, so a deny from the model stops the
+    command; text that is no such JSON goes to `onError`. Without `parse`
+    the text stays the reason of an `ack`.
   - `thinktwice rules` and `thinktwice selftest` report every key a rule does
     not know (a typo such as `actoin`); the rule still applies without it.
   - `thinktwice log` shows each command by its first line after the `# ack:`

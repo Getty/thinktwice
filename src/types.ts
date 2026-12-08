@@ -45,6 +45,8 @@ export interface Handler {
   mayAllow: boolean;
   reasonPath?: string;
   decisionPath?: string;
+  /** "json": the value at reasonPath/decisionPath is a direct answer, as JSON text or object. */
+  parse?: "json";
 }
 
 export interface Config {

@@ -144,6 +144,15 @@ describe("MCP over streamable HTTP", () => {
     expect(await ask(mcp({ reasonPath: "result.why", decisionPath: "result.verdict" }))).toEqual({ decision: "ask", reason: "Deep." });
   });
 
+  test("parse json decodes the string at reasonPath of structuredContent", async () => {
+    const raw = JSON.stringify({ decision: "deny", reason: "Wipes the volume." });
+    toolResult = { content: [], structuredContent: { result: raw } };
+    expect(await ask(mcp({ parse: "json", reasonPath: "result" }))).toEqual({ decision: "deny", reason: "Wipes the volume." });
+    expect(await ask(mcp({ reasonPath: "result" }))).toEqual({ decision: "ack", reason: raw });
+    toolResult = { content: [], structuredContent: { result: "Wipes the volume." } };
+    expect((await ask(mcp({ parse: "json", reasonPath: "result", onError: "block" }))).decision).toBe("deny");
+  });
+
   test("an arguments template replaces the payload", async () => {
     await ask(mcp({ arguments: { prompt: "Assess: {command} ({rules})", strict: true } }));
     expect(calls[2]!.params).toEqual({ name: "assess", arguments: { prompt: "Assess: reboot (reboot)", strict: true } });

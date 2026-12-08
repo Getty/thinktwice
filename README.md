@@ -393,8 +393,8 @@ A handler of your own that may clear commands:
 }
 ```
 
-A chat-completions endpoint, with the request built by `body` and the reason taken from the
-answer by `reasonPath`:
+A chat-completions endpoint, with the request built by `body` and the model's verdict read
+from the answer by `reasonPath` and `parse`:
 
 ```json
 {
@@ -405,20 +405,32 @@ answer by `reasonPath`:
       "headers": { "Authorization": "Bearer ${LLM_API_KEY}" },
       "body": {
         "model": "your-model",
+        "response_format": { "type": "json_object" },
         "messages": [
-          { "role": "system", "content": "You review shell commands. In two sentences: what could this one damage?" },
+          { "role": "system", "content": "You review shell commands. Answer with a JSON object only: {\"decision\": \"ack\" or \"deny\", \"reason\": \"what this command could damage, in two sentences\"}." },
           { "role": "user", "content": "Rules that matched:\n{why}\n\nCommand:\n{command}" }
         ]
       },
       "reasonPath": "choices.0.message.content",
+      "parse": "json",
       "timeout": 30
     }
   }
 }
 ```
 
-With `reasonPath` and no `decisionPath` the decision is `ack`: the model's text joins the
-refusal, the agent still has to acknowledge.
+With `parse: "json"` the text at `reasonPath` (or `decisionPath`; with both, the same path)
+is decoded once and read like a direct answer: `decision` (default `ack`) and `reason`. Text
+that is not a JSON object with `decision` or `reason`, prose or a fenced code block around
+the JSON included, is a handler failure and goes to `onError`. `response_format` asks the
+endpoint for bare JSON; leave it out where the endpoint does not know it, and let the
+prompt ask for it alone.
+
+Without `parse` the text at `reasonPath` is the reason of an `ack`, whatever it says, JSON
+included: the model's words join the refusal, the agent still has to acknowledge. With
+`parse` a `deny` from the model blocks, and no `# ack:` line gets past it; a command whose
+text talks the model into a `deny` (prompt injection) can stop itself, which costs
+availability, not safety. An `allow` still runs the command only with `mayAllow`.
 
 ### `mcp`
 
@@ -466,6 +478,7 @@ or `headers` expands against the cleaned one, where `${NODE_PATH}` is not set.
 | `tool` | | `mcp`: required |
 | `body` / `arguments` | the payload | request body (`http`) or tool arguments (`mcp`), any JSON; in its strings `{command}`, `{rules}` (the ids), `{why}`, `{check}` (one line per rule), `{cwd}`, `{project}`, `{payload}` (the payload as JSON) are filled in |
 | `reasonPath`, `decisionPath` | | dot paths into a JSON answer, list indices as numbers: `choices.0.message.content` |
+| `parse` | | `json`: the value at `reasonPath`/`decisionPath` (one path, or both the same) is itself an answer, as JSON text or object; see the chat-completions example |
 | `timeout` | 20 | seconds; at most 100 |
 | `cache` | 900 | seconds a verdict is kept, keyed by session, handler name, the matching rules and the command as the rules see it (without its leading `# ack:` lines and the dropped heredoc bodies); `0` keeps none. Failures are not kept |
 | `onError` | `ack` | when the handler fails (timeout, HTTP error, unreadable answer, unset variable): `ack` needs an acknowledgement, `block` refuses, `allow` runs the command |

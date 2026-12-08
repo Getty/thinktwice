@@ -6,7 +6,8 @@
 // handed to a handler at all is decided by the rules alone.
 //
 // Answer: {"decision": "ack" | "deny" | "ask" | "allow", "reason": "..."}
-// or plain text, which counts as the reason of an `ack`.
+// or plain text, which counts as the reason of an `ack`. With `parse: "json"`
+// such an answer sits at `reasonPath`/`decisionPath`, as JSON text or object.
 
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -92,6 +93,24 @@ export function dig(obj: unknown, path: string): unknown {
   return node;
 }
 
+/** `parse: "json"`: the direct answer at the handler's path, decoded once if it is text. */
+function parsed(handler: Handler, answer: unknown): Record<string, unknown> {
+  const path = (handler.reasonPath || handler.decisionPath)!;
+  if (typeof answer === "string") throw new HandlerError("the answer is not JSON, but reasonPath or decisionPath is set");
+  let found = dig(answer, path);
+  if (typeof found === "string") {
+    try {
+      found = JSON.parse(found);
+    } catch {
+      throw new HandlerError(`the text at '${path}' is not JSON`);
+    }
+  }
+  if (typeof found !== "object" || found === null || !("decision" in found || "reason" in found)) {
+    throw new HandlerError(`the JSON at '${path}' carries neither 'decision' nor 'reason'`);
+  }
+  return found as Record<string, unknown>;
+}
+
 /** Turn a handler's answer (decoded JSON or text) into a verdict. */
 export function interpret(handler: Handler, answer: unknown): Verdict {
   if (typeof answer === "string") {
@@ -102,9 +121,10 @@ export function interpret(handler: Handler, answer: unknown): Verdict {
       // plain text
     }
   }
+  if (handler.parse === "json") answer = parsed(handler, answer);
   let decision: unknown;
   let reason: unknown;
-  if (handler.reasonPath || handler.decisionPath) {
+  if (!handler.parse && (handler.reasonPath || handler.decisionPath)) {
     if (typeof answer === "string") throw new HandlerError("the answer is not JSON, but reasonPath or decisionPath is set");
     reason = handler.reasonPath ? dig(answer, handler.reasonPath) : "";
     decision = handler.decisionPath ? dig(answer, handler.decisionPath) : "ack";
@@ -116,7 +136,7 @@ export function interpret(handler: Handler, answer: unknown): Verdict {
     decision = "ack";
     reason = answer;
   } else {
-    throw new HandlerError("the answer carries neither 'decision' nor 'reason' (set reasonPath for other formats)");
+    throw new HandlerError("the answer carries neither 'decision' nor 'reason'");
   }
   const d = String(decision).trim().toLowerCase();
   if (!DECISIONS.includes(d)) throw new HandlerError(`unknown decision '${d.slice(0, 40)}'`);

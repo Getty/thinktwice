@@ -2,9 +2,9 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { compileHandler, stateDir } from "../src/config.ts";
+import { ConfigError, compileHandler, stateDir } from "../src/config.ts";
 import { evaluate } from "../src/core.ts";
-import { assess, buildPayload, interpret, render } from "../src/handlers.ts";
+import { HandlerError, assess, buildPayload, interpret, render } from "../src/handlers.ts";
 import type { Context, Handler } from "../src/types.ts";
 import { VERSION } from "../src/version.ts";
 import { RULES, config, context, rules } from "./lib/helper.ts";
@@ -125,6 +125,94 @@ describe("interpret", () => {
     expect(() => interpret(http({ reasonPath: "choices.1.text" }), { choices: [{ text: "x" }] })).toThrow("nothing at 'choices.1.text'");
     expect(() => interpret(http({ reasonPath: "a.b" }), { a: "string" })).toThrow("nothing at");
     expect(() => interpret(http({ reasonPath: "a" }), "plain text")).toThrow("not JSON");
+  });
+});
+
+describe("parse: json", () => {
+  const content = (text: unknown) => ({ choices: [{ message: { content: text } }] });
+  const json = (extra: Record<string, unknown> = {}) => http({ parse: "json", reasonPath: "choices.0.message.content", ...extra });
+  const verdict = JSON.stringify({ decision: "deny", reason: "Drops the production table." });
+
+  test("the string at reasonPath is decoded once and read like a direct answer", () => {
+    expect(interpret(json(), content(verdict))).toEqual({ decision: "deny", reason: "Drops the production table." });
+  });
+
+  test("decisionPath alone names the same place", () => {
+    const h = http({ parse: "json", decisionPath: "choices.0.message.content" });
+    expect(interpret(h, content(verdict))).toEqual({ decision: "deny", reason: "Drops the production table." });
+  });
+
+  test("an object already at the path is read the same way", () => {
+    expect(interpret(json(), content({ decision: "ask", reason: "Which host?" }))).toEqual({ decision: "ask", reason: "Which host?" });
+  });
+
+  test("only a reason is an ack with that reason, a decision alone has no reason", () => {
+    expect(interpret(json(), content('{"reason":"Reboots db1."}'))).toEqual({ decision: "ack", reason: "Reboots db1." });
+    expect(interpret(json(), content('{"decision":"deny"}'))).toEqual({ decision: "deny", reason: "" });
+  });
+
+  test.each([
+    ["a fenced block", "```json\n" + verdict + "\n```"],
+    ["prose", "This could drop a table."],
+    ["prose around JSON", "Verdict: " + verdict],
+    ["an empty string", ""],
+    ["a JSON string that is not an object", '"deny"'],
+    ["a JSON array", "[1,2]"],
+    ["JSON without decision and reason", '{"verdict":"deny"}'],
+  ])("%s is a handler failure", (_name, text) => {
+    expect(() => interpret(json(), content(text))).toThrow(HandlerError);
+  });
+
+  test("an unknown decision is a handler failure", () => {
+    expect(() => interpret(json(), content('{"decision":"maybe","reason":"x"}'))).toThrow("unknown decision 'maybe'");
+  });
+
+  test("without parse a JSON string at reasonPath stays the raw reason of an ack", () => {
+    const h = http({ reasonPath: "choices.0.message.content" });
+    expect(interpret(h, content(verdict))).toEqual({ decision: "ack", reason: verdict });
+  });
+
+  test("the failure text no longer sends the agent to reasonPath", () => {
+    let message = "";
+    try {
+      interpret(http(), { verdict: "deny" });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain("neither 'decision' nor 'reason'");
+    expect(message).not.toContain("reasonPath");
+  });
+
+  test("OpenAI style over HTTP: a deny stops, allow needs mayAllow", async () => {
+    reply = () => Response.json(content(verdict));
+    expect(await ask(json())).toEqual({ decision: "deny", reason: "Drops the production table." });
+    const allow = JSON.stringify({ decision: "allow", reason: "Only a test VM." });
+    reply = () => Response.json(content(allow));
+    expect(await ask(json())).toEqual({ decision: "ack", reason: "Only a test VM." });
+    expect(await ask(json({ mayAllow: true }))).toEqual({ decision: "allow", reason: "Only a test VM." });
+  });
+
+  test("over HTTP a fenced answer goes to onError", async () => {
+    reply = () => Response.json(content("```json\n" + verdict + "\n```"));
+    const v = await ask(json({ onError: "block" }));
+    expect(v.decision).toBe("deny");
+    expect(v.error).toBeTruthy();
+    expect((await ask(json())).decision).toBe("ack");
+  });
+
+  test.each([
+    ["an unknown value", { parse: "yaml", reasonPath: "a" }, "parse"],
+    ["a non-string value", { parse: true, reasonPath: "a" }, "parse"],
+    ["no path", { parse: "json" }, "reasonPath"],
+    ["two different paths", { parse: "json", reasonPath: "a", decisionPath: "b" }, "same"],
+  ])("config: %s is a ConfigError", (_name, extra, word) => {
+    expect(() => compileHandler("damage", { type: "http", url: url(), ...extra })).toThrow(ConfigError);
+    expect(() => compileHandler("damage", { type: "http", url: url(), ...extra })).toThrow(word);
+  });
+
+  test("config: parse json with one path, or the same path twice, is valid", () => {
+    expect(compileHandler("d", { type: "http", url: url(), parse: "json", reasonPath: "a" }).parse).toBe("json");
+    expect(compileHandler("d", { type: "http", url: url(), parse: "json", reasonPath: "a", decisionPath: "a" }).parse).toBe("json");
   });
 });
 

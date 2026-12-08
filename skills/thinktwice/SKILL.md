@@ -163,6 +163,8 @@ A handler is asked what a command could damage; the rule still decides that it i
   `url` or a stdio `command`; `arguments` is its template like `body`.
 - `${VAR}` works in `url`, `headers` (and MCP `command`, `args`, `env`), never in `body` or
   `arguments`: secrets go in headers or env.
+- With `reasonPath` alone the model's text is the reason of an `ack`. For a model that
+  answers `deny` itself, ask it for JSON and add `parse: "json"`: README, "Handlers", `http`.
 - An `allow` answer runs the command only with `mayAllow: true`. `onError` (`ack`,
   `block`, `allow`) decides when the handler fails. `timeout` 20 s, at most 100;
   `cache` 900 s.
