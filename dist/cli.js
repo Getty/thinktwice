@@ -194,7 +194,7 @@ async function evaluate(command, config, context, assess) {
   const acks = parseAcks(command);
   const text = checkedText(command);
   const d = { action: "allow", hits: [], acked: [], verdicts: {}, reason: "" };
-  if (text.length > MAX_CHECKED) {
+  if (config.rules.length > 0 && text.length > MAX_CHECKED) {
     d.action = "deny";
     d.reason = tooLong(text.length);
     return d;

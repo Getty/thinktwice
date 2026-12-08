@@ -313,7 +313,7 @@ rule runs on it, no handler is asked, and an acknowledgement does not lift the s
 refusal names the length and the limit, and the way out: write the content to a file first
 with a `cat > FILE <<'EOF'` sent as a command of its own (its body is not checked, so it does
 not count), then run a shorter command that uses the file, or split the command. The limit
-applies only when a configuration is loaded; without one the hook decides nothing.
+applies only when at least one rule is loaded; without one the command is allowed.
 
 The limit keeps patterns whose time grows somewhat faster than the text short of the
 timeout; it does not protect from a slow pattern. Measured with Bun 1.4.5 (JavaScriptCore)

@@ -236,7 +236,8 @@ export async function evaluate(command: string, config: Config, context: Context
   const acks = parseAcks(command);
   const text = checkedText(command);
   const d: Decision = { action: "allow", hits: [], acked: [], verdicts: {}, reason: "" };
-  if (text.length > MAX_CHECKED) {
+  // with no rule loaded there is nothing to check, so no limit to hold (k33)
+  if (config.rules.length > 0 && text.length > MAX_CHECKED) {
     // the safe side: no rule is run on it, no handler asked, no acknowledgement counts
     d.action = "deny";
     d.reason = tooLong(text.length);

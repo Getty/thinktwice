@@ -958,6 +958,13 @@ describe("length limit (k30)", () => {
     expect(d.reason).toContain("cat > FILE <<'EOF'");
   });
 
+  // k33: with no rules loaded the limit does not apply.
+  test("with no rules loaded a command over the limit is allowed (k33)", async () => {
+    const d = await run(sized(LIMIT + 1), config([]));
+    expect(d.action).toBe("allow");
+    expect(d.reason).toBe("");
+  });
+
   test("over the limit no rule is checked and no handler is called", async () => {
     const { calls, assess } = counting();
     const cfg = config([{ ...RULES[1], action: "damage" }], { handlers: { damage: compileHandler("damage", { type: "http", url: "https://judge.example/a" }) } });

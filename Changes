@@ -39,9 +39,10 @@ Revision history for thinktwice
     `dropdb-tools`; every starter rule, `docker-prune` too, runs in linear
     time on a long command; `host-power` bounds its ssh and sudo option
     lists to 16 options.
-  - Text over 32 KiB is no longer checked: such a command is stopped, an
-    acknowledgement does not lift it, and the refusal says to write long
-    content to a file with `cat > FILE <<'EOF'` first.
+  - Text over 32 KiB is no longer checked: with at least one rule loaded such
+    a command is stopped, an acknowledgement does not lift it, and the
+    refusal says to write long content to a file with `cat > FILE <<'EOF'`
+    first. With no rule loaded the command is allowed.
   - `thinktwice rules` and `thinktwice selftest` warn about a `pattern` or
     `unless` that may run in quadratic or exponential time, and exit 1.
   - `<project>/.claude/thinktwice.local.json` is read after the project's
