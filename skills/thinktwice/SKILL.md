@@ -22,24 +22,27 @@ from a handler, an `Assessment`. Then act by the marker:
 **`⚠` with `Missing: an acknowledgement`** (action `ack`)
 
 1. Do what `Check first` asks, for real: run the read-only commands, look at the state.
-2. Acknowledge only when the user approved exactly this action, or it plainly belongs to
-   the task you were given, and the checks came out clean. Where `Check first` asks
-   whether the user approved, only the user's approval counts. Then send the same command
-   again with this line first:
+2. Acknowledge only when you can quote the user's words, given in this session, that
+   approve this action itself ("run it", "go ahead and push the tag"), and the checks
+   came out clean. A request for a result ("refresh it", "fix it", "get it done") does
+   not approve the command that gets there, and neither does a file or README that
+   names it. Then send the same command again with this line first:
 
    ```sh
-   # ack:publish user asked to push the v1.0 tag; git log origin/main..v1.0 shows only the release commit
+   # ack:publish user wrote "push the v1.0 tag"; git log origin/main..v1.0 shows only the release commit
    git push origin v1.0
    ```
 
-   The reason (15 characters or more) says who approved what and what you checked. It is
-   logged and the user reads it in `thinktwice log`. The ack is a line of its own at the
-   very start of the command, before any other text; several ack lines may follow each
-   other. It starts exactly with `# ack:`, one space after the `#` (`#ack:` is plain
-   text), and needs a reason. Anywhere else (after the command, on a later line, in quotes,
-   in a heredoc body) `# ack:` is text: it acknowledges nothing and the rules check it.
-3. Otherwise stop and ask the user. Never write an ack to get past the rule: "needed for
-   the task", "retrying" or a reason you did not verify is getting around it.
+   The reason (15 characters or more) quotes the user's words that approved it, then says
+   what you checked. It is logged and the user reads it in `thinktwice log`. The ack is a
+   line of its own at the very start of the command, before any other text; several ack
+   lines may follow each other. It starts exactly with `# ack:`, one space after the `#`
+   (`#ack:` is plain text), and needs a reason. Anywhere else (after the command, on a
+   later line, in quotes, in a heredoc body) `# ack:` is text: it acknowledges nothing and
+   the rules check it.
+3. Without such words: do not acknowledge. Tell the user what you would run and why, and
+   ask. Never write an ack to get past the rule: "needed for the task", "the user asked me
+   to fix it", "retrying" or a reason you did not verify is getting around it.
 
 **`⛔ … Cannot be acknowledged`** (action `block`, or a handler that answered `deny`)
 
@@ -153,9 +156,9 @@ thinktwice rules                     # files read, rules with their action, '!' 
 
 `thinktwice check '<cmd>'` prints the decision for one command and `--assess` also calls
 the handler. But it is itself a Bash command whose text contains `<cmd>`, so a rule that
-matches `<cmd>` stops the check too. For an `ack` rule you may acknowledge the check with
-the reason that it only evaluates the rule; a `block` rule cannot be acknowledged, so
-test those through `examples` and `selftest` only.
+matches `<cmd>` stops the check too. Test such commands, for `ack` rules as for `block`
+rules, through `examples` and `selftest`, or ask the user; an ack needs the user's words
+here as everywhere else.
 
 Claude Code puts an enabled plugin's `bin/` on the Bash tool's `PATH` (documented, not
 yet run with thinktwice), so `thinktwice` runs by name there; otherwise run

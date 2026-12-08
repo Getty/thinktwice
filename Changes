@@ -5,6 +5,11 @@ Revision history for thinktwice
     rule is refused without a request for an acknowledgement, also when an
     `ack` rule matched beside it; the text of an `ask` says that an `# ack:`
     line does not replace the confirmation.
+  - The refusal of an `ack` rule accepts only the user's own words, given in
+    the session, that approve this very action: the reason of the `# ack:`
+    line quotes them. A request for a result ("fix it", "refresh it") or a
+    file that names the command approves nothing; without such words the
+    agent tells the user what it would run and asks.
   - `thinktwice rules` and `thinktwice selftest` report every key a rule does
     not know (a typo such as `actoin`); the rule still applies without it.
   - `thinktwice log` shows each command by its first line after the `# ack:`
