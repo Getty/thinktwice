@@ -1,0 +1,31 @@
+---
+class: standard
+completed: 2026-12-08T15:42:38Z
+created: 2026-12-08T06:45:29Z
+id: 30
+priority: medium
+started: 2026-12-08T15:08:38Z
+status: done
+tags:
+- core
+- performance
+- decision
+title: 'Langsame Regel hält den Hook bis zum Timeout: Zeitgrenze für den Regelabgleich?'
+updated: 2026-12-08T15:42:43Z
+---
+
+Review k22 (2026-12-08): Startregeln waren quadratisch (2-10 s bei 100 KB), docker-prune lief bei 100 KB 'compose down ' über 10 min (k22 macht die Startregeln linear). Eigene Regeln der Nutzer können ebenso hängen; der Hook hat timeout 600, die SDK-Eingabe bis 1 MiB. Offen: was Claude Code nach einem Hook-Timeout tut (läuft der Befehl dann ungeprüft?), und ob thinktwice eine Grenze braucht (Eingabelänge, Regex in einem Worker mit Zeitlimit, selftest warnt vor offenen Wiederholungen). needs: Entscheidung.
+
+2026-12-08 Getty-Entscheidung (Hub agent-developer k17): Längengrenze für die geprüfte Eingabe (dokumentiert, darüber sichere Seite) und selftest-Warnung vor Regex mit quadratischer/exponentieller Laufzeit. Entwurf (Hauptagent): 32 KiB geprüfter Text (ohne ack-Zeilen und sichere Heredoc-Körper); darüber nicht ackbarer Stopp mit Ausweg; Warnung nur für pattern/unless der Nutzer, Startregeln warnfrei. Schritt 1: rote Tests (test-writer).
+
+Schritt 1 rot: Tests in test/core.test.ts (length limit, slowPatterns, 1-MiB-Zeit im Subprozess), test/hook.test.ts (Stopp am Hook, Codex, ohne Config stumm), test/cli.test.ts (selftest/rules Warnung, Startregeln warnfrei). 28 rot aus fachlichem Grund (kein MAX_CHECKED/slowPatterns/Warnung), 561 gruen. Hinweis: JavaScriptCore antwortet bei (a+)+$ mit 1 MiB schnell 'kein Treffer' (fail-open), die Laufzeitgefahr zeigt sich darunter, z. B. 28 Zeichen = 1,5 s.
+
+Schritt 1 erledigt: 28 rote Tests (core/hook/cli). Schritt 2: Fix (worker).
+
+2026-12-08 15:28 Schritt 2 (worker): Fix im Baum, nicht committet. src/core.ts: MAX_CHECKED = 32*1024 auf checkedText().length, darueber deny ohne Regel/Handler/ack ('too long to check', Laenge, Grenze, Ausweg cat > FILE <<'EOF'); slowPatterns(rule) als kleiner Scanner ueber pattern/unless (Rule traegt jetzt pattern/unlessPattern): Wiederholung in Wiederholung, wiederholte Alternation mit gleichem Anfangszeichen, zwei benachbarte unbegrenzte Wiederholungen ueber gleiche Zeichen. src/cli.ts: rules und selftest je Fund eine '! [id] pattern may run ...'-Zeile, exit 1. examples/thinktwice.json: host-power hatte zwei offene Schleifen ((\s+-\S+(...)??)*? und (-\S+\s+)*), jetzt {0,16}? / {0,16} wie die git-Regel; gemessen waren sie schnell (16000 Optionen ~10 ms), der Scan meldet sie trotzdem (Sternhoehe 2). README + skills/thinktwice dokumentiert. Check: typecheck 0, build 0 (dist stabil), test 585 pass / 4 fail, alle 4 testseitig (siehe Block). Messung (Bun 1.4.5, linux-x64): .*.*x 1 KiB 1,1 s, 2 KiB 7,4 s; \S+\S+x 8 KiB 382 s; (a+)+$ ab 26 Zeichen 1-1,7 s, dann gibt JavaScriptCore auf und meldet 'kein Treffer' (pattern: Regel verfehlt, fail-open) -- die Laengengrenze schuetzt vor keinem der drei; der Entwurfssatz 'haelt den Hook bis zum Timeout' stimmt fuer kubische Muster, nicht fuer exponentielle (README sagt es so).
+
+Testseite angepasst (LIMIT-8; Linearitätstests jetzt direkt an checkedText/stripHeredocs/parseAcks): 589 pass, 0 fail. Block gelöst. Schritt: Review.
+
+2026-12-08 15:38 Review-Runde 1 (worker): Scanner in src/core.ts erweitert. (1) Gruppe mit einem Zweig aus einem Element zaehlt als dieses Element ((\S+)(\S+)x, \w+(\w+)x); Nachbarsuche ueberspringt leer-moegliche Elemente (*, ?, {0,..}, ^, $, \b, Lookarounds), zaehlt sie aber selbst als Nachbarn wenn unbegrenzt (\S+\s*\S+x, git\s+push\s+\S*\s*--force). (2) Ausnahme: eine Wiederholung, die einen Zweig der obersten Ebene beendet, ist nie der zweite Nachbar (rm\s+-rf\s+.*); vor einem $ nur, wenn sie das $ immer erreicht (.* mit m- oder s-Flag: (?m)^\s*rm\s+.*$). Enger als der Auftrag ('danach hoechstens $'), weil a+a+$ bei 2 KiB 7,5 s braucht und warnen soll. \brm\s+(-\w+\s+)*/ warnt weiter. (3) README: 'stay far below it' durch die Messung des Reviewers ersetzt (47.563 Befehle, Median 238, p99 3.180, p99,9 8.422, Max 27.786, keiner ueber 32 KiB, Codex nicht gemessen), Scan-Regeln und Ausnahme dokumentiert. Check (Linux x64, Bun 1.4.5): typecheck 0; test 595 pass / 0 fail; build 0; test erneut 595/0; dist/ nach den Tests und nach erneutem Build unveraendert. Startregeln warnfrei (Test gruen). Nicht committet.
+
+Committed ee9a6fc (release-manager). Check linux-x64: typecheck ok, 597 pass 0 fail, build ok, dist unchanged. Not pushed.
