@@ -1,0 +1,23 @@
+---
+claimed_at: 2026-12-08T07:05:48Z
+claimed_by: thinktwice-worker
+class: standard
+completed: 2026-12-08T07:05:48Z
+created: 2026-12-08T06:06:58Z
+id: 28
+priority: medium
+started: 2026-12-08T06:58:33Z
+status: done
+tags:
+- docs
+- live
+title: 'README und Skill: Live-Stand 2.1.339, Grenzen (Agent kann die Config ändern,
+  Textabgleich)'
+updated: 2026-12-08T07:05:48Z
+---
+
+Live 2026-12-08 (k17): README 'What has run so far' nennt 2.1.337 und nur default/bypassPermissions; jetzt auch acceptEdits und plan, ask ohne Präfix in allen Modi, Offline-Starter lässt ungeprüft laufen, MCP-Handler in einer Live-Sitzung (k6). Undokumentiert: thinktwice ist eine Schwelle, keine Sandbox: rm/sed auf .claude/thinktwice.json schaltet Regeln ab, ein Agent bot das selbst an. Textabgleich: Wörter in Commit-Texten/grep treffen (ein Zug, ein ack). skills/thinktwice: ein ask-Stopp ist nicht ackbar.
+
+README (+38/-15) und SKILL.md (+9/-3): Live-Stand 2.1.339 alle vier Modi, Grenzen (Pause, keine Sandbox; Agent kann Config ändern; Wörter im Text), Projektordner = Startordner, fail-open-Fehler nur im Hook-Event; Skill: Freigabe nur vom Nutzer, ask nicht ackbar, Config nicht anfassen. Check 504 pass, dist/ unverändert.
+
+Committed e1b416f (README.md, skills/thinktwice/SKILL.md, Changes); handoff.md in 8f9f47e. Check: typecheck ok, 504 pass, dist/ unchanged. Linux x64 only.
