@@ -1,0 +1,29 @@
+---
+claimed_at: 2026-12-08T19:29:19Z
+claimed_by: main
+class: standard
+completed: 2026-12-08T19:29:19Z
+created: 2026-12-08T15:49:18Z
+id: 32
+priority: high
+started: 2026-12-08T19:23:56Z
+status: done
+tags:
+- handlers
+- cache
+- security
+title: 'Verdikt-Cache: ein gecachtes allow umgeht ein abgeschaltetes mayAllow'
+updated: 2026-12-08T19:29:30Z
+---
+
+Review k6 (2026-12-08): src/handlers.ts assess() gibt einen Cache-Treffer vor dem mayAllow-Tor zurück; der Cache-Schlüssel (Sitzung, Handlername, Regeln, Befehl) enthält die Handler-Einstellungen nicht. Probe: erster Aufruf mit mayAllow:true -> allow; zweiter Aufruf in derselben Sitzung ohne mayAllow -> {decision: allow, cached: true}, 1 HTTP-Aufruf. Für bis zu cache Sekunden (Standard 900) läuft der Befehl, obwohl das README sagt, ein allow laufe nur mit mayAllow. Älter als k6, aber parse:"json" macht allow für Chat-Modelle erreichbar. Gleiche Ursache, harmlos: nach Hinzufügen von parse bleibt das alte ack mit rohem JSON bis zum Ablauf im Cache. Vorschlag: das Tor auch auf Cache-Treffer anwenden und/oder die entscheidungsrelevanten Handler-Einstellungen (mayAllow, parse, Pfade, url/tool) in den Schlüssel. Fertig: Test (rot), Fix, Check.
+
+Schritt 1/4: roter Test (thinktwice-test-writer). Fix laut Auftrag: mayAllow-Tor auch für Cache-Treffer, Handler-Einstellungen in den Cache-Schlüssel.
+
+Schritt 2/4: Fix (thinktwice-worker). Rote Tests: test/handlers.test.ts:345 und :353.
+
+Fix fertig (src/handlers.ts: Tor auch für Cache-Treffer, Handler-Einstellungen ohne cache im Schlüssel). Schritt 3/4: Review.
+
+Review: bereit (Nit README-Cache-Zeile behoben). Schritt 4/4: Commit (thinktwice-release-manager).
+
+2026-12-08 19:29 Committed in 46bc127.
