@@ -1,0 +1,33 @@
+---
+claimed_at: 2026-12-08T06:54:58Z
+claimed_by: thinktwice-test-writer
+class: standard
+completed: 2026-12-08T06:54:58Z
+created: 2026-12-08T06:05:43Z
+id: 18
+priority: medium
+started: 2026-12-08T06:07:04Z
+status: done
+tags:
+- text
+- live
+title: 'Stopptexte: block ohne ''then acknowledge'', block+ack ohne Ack-Aufforderung,
+  ask mit Hinweis'
+updated: 2026-12-08T06:54:58Z
+---
+
+Live 2026-12-08 (k17): Kopf 'Think first, then acknowledge.' (src/core.ts:258) steht auch vor block, das 'Cannot be acknowledged' sagt. Trifft ein Befehl block und ack, fordert der Text trotzdem ein ack an (sinnlos). ask in -p: nur 'needs the user's confirmation', Agent bot ein ack an. Ergebnis: block-Kopf ohne acknowledge; bei block keine 'Missing: an acknowledgement'; ask-Text sagt, dass ein ack es nicht ersetzt. Wortlaut: Wahl des Hauptagenten.
+
+2026-12-08 06:07 Schritt 1: fehlender Test (thinktwice-test-writer), dann Fix (thinktwice-worker)
+
+2026-12-08 06:10 Schritt 1 fertig: fehlende Tests in test/core.test.ts bzw. test/cli.test.ts, rot aus dem beabsichtigten Grund (444 pass, 12 fail). Schritt 2: Fix (thinktwice-worker).
+
+Tests (test-writer) und Fix (worker) fertig; Check 446 pass 0 fail, dist/ neu gebaut, zweiter Build byte-gleich (Linux x64).
+
+2026-12-08 06:24 Review: READY_WITH_NITS. Nit: neben block steht noch 'Handler ... not configured; an acknowledgement is required instead.' (src/core.ts:228, :244) -> Test, dann Fix. ask+ack zusammen: ask-Regel fehlt im Text -> eigene Karte.
+
+Review-Runde 2: Nits/Änderungen umgesetzt; Check 504 pass 0 fail, dist/ neu gebaut (Linux x64).
+
+2026-12-08 06:50 Review 2: READY (Check 504 pass, dist/ byte-gleich).
+
+2026-12-08 06:54 Commit 369ca3a (thinktwice-release-manager), Check nach dem Commit grün, Linux x64.
