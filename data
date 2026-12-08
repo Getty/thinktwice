@@ -1,0 +1,33 @@
+---
+class: standard
+completed: 2026-12-08T15:08:17Z
+created: 2026-12-08T06:06:16Z
+id: 23
+priority: high
+started: 2026-12-08T14:51:09Z
+status: done
+tags:
+- config
+- live
+- decision
+title: Projektdateien finden, wenn die Sitzung in einem Unterordner startet
+updated: 2026-12-08T15:08:22Z
+---
+
+Live 2026-12-08 (k17): claude in <root>/sub/deeper gestartet: CLAUDE_PROJECT_DIR und cwd = Startordner, <root>/.claude/thinktwice.json wird nicht gelesen, Befehle laufen ungeprüft, nichts wird gezeigt (src/handler.ts:52, src/cli.ts:39, src/config.ts:108). needs: Gettys Entscheidung. Optionen: nach oben suchen bis Git-Root (Grenze nötig: Projektdateien können stdio-Handler starten, ein fremder Elternordner darf das nicht); oder wie Claude Codes eigene Projekteinstellungen nur der Startordner und das dokumentieren.
+
+2026-12-08 Getty-Entscheidung (Hub agent-developer k17): vom Startordner (CLAUDE_PROJECT_DIR bzw. cwd) nach oben suchen, höchstens bis zur Git-Wurzel; ohne Git nur der Startordner. Entwurf (Hauptagent): Projekt = nächster Ordner mit .claude/thinktwice(.local).json zwischen Start und Git-Wurzel, sonst Start; gilt für Config, .mcp.json, {project}, init. Schritt 1: rote Tests (test-writer).
+
+Schritt 1 (rote Tests): findProject-Tests in test/config.test.ts (Unterordner, Git-Wurzel als Grenze, .git als Datei, kein Git, naechster gewinnt, nur .local.json, Repo ohne Datei, loadConfig; configFiles ohne Dublette bei Git-Wurzel = HOME), Hook-Tests (3) in test/hook.test.ts, CLI-Tests (rules/check, 2) in test/cli.test.ts, Helper tree() in test/lib/helper.ts. Rot: config.test.ts bricht am fehlenden Export findProject (typecheck ebenso); Hook- und CLI-Unterordner-Test scheitern fachlich (Datei in der Git-Wurzel nicht gelesen). Die Grenz-Tests (ueber Git-Wurzel, kein Git) sind schon gruen und sichern, dass die Umsetzung nicht zu weit sucht. Linux, kein macOS.
+
+Schritt 1 erledigt: rote Tests (config/hook/cli, Helper tree()). Schritt 2: Fix (worker).
+
+2026-12-08 14:54 Schritt 2 (Fix) fertig, nicht committet: src/config.ts findProject(start) – Aufstieg ab start, an der ersten .git (Ordner oder Datei) wird der naechste Ordner mit .claude/thinktwice(.local).json zwischen start und Git-Wurzel genommen, sonst start; ohne Git-Wurzel (dirname(x) === x) start. configFiles entfernt Dubletten (Set). src/handler.ts und src/cli.ts context(): project = findProject(CLAUDE_PROJECT_DIR || cwd); .mcp.json, ~/.claude.json projects, {project}, init folgen ctx.project. Doku: README Abschnitt Configuration, Kommentar oben in src/config.ts, skills/thinktwice/SKILL.md. Check (Linux, kein macOS/Windows): typecheck ok, bun test 540 pass 0 fail, build ok, Test danach 540/0, dist/ bei erneutem Build unveraendert. Mutation (Suche ohne Git-Grenze) laesst 5 Grenz-Tests rot werden. Offen: Commit, Changes (release-manager), Review.
+
+2026-12-08 15:03 Runde 2 (nach Review) umgesetzt, nicht committet, test/ unberuehrt: (1) findProject sucht ab realpathSync(start) (Fehler: start); nichts gefunden -> start wie gegeben, gefunden -> echter Ordner. (2) findProject(start, uid = process.getuid?.()): Git-Wurzel zaehlt nur, wenn lstat(.git).uid === uid; lstat statt stat, damit ein fremder .git-Symlink auf ein eigenes Repo nicht als eigen gilt; fremde .git beendet die Suche wie kein Git -> start; ohne getuid (Windows) keine Pruefung. (3) Context.start (CLAUDE_PROJECT_DIR || cwd) in Hook und CLI; serverFiles: start/.mcp.json vor project/.mcp.json (dedupliziert), projects[start] vor projects[project] vor mcpServers; stdio-cwd = ctx.start (wie Claude Code Sitzung und eigene Server startet; vorher war project = start, also unveraendert fuer Sitzungen an der Wurzel). (4) README Configuration + server/command-Zeilen, SKILL.md. Check Linux: typecheck ok, test 550/0, build ok, test 550/0, dist stabil. Mutationen: ohne realpath 2 rot, ohne uid-Pruefung 1 rot, MCP ohne start 4 rot. Nicht durch Tests gedeckt: stdio-cwd = start, lstat vs stat. Also found: auf macOS liegt tmpdir unter /var -> /private/var; findProject liefert dort den echten Pfad, Tests mit toBe(base) fuer gefundene Ordner duerften dort rot werden (test-writer: ROOT mit realpathSync).
+
+Review Runde 1: CHANGES_NEEDED (Symlink umgeht Grenze, fremde .git, MCP-Lookup, README). Runde 2: realpath, lstat(.git).uid===getuid (POSIX), Context.start, MCP start vor project, stdio im Startordner; Tests 550 pass (Linux). Live (sonnet, 2.1.339): Unterordner gestoppt, Grenze/kein Git laufen; Claude Code liest .mcp.json der Git-Wurzel. Schritt: Review Runde 2.
+
+2026-12-08 15:07 Runde 3 (Review-Nit): findProject faengt Fehler von lstat (ENOTDIR, ELOOP, EACCES) ab und gibt start zurueck wie ohne Git-Wurzel; ENOENT steigt weiter auf. Kommentar zu lstat vs. stat als ungetestet gekennzeichnet (braucht zweiten Nutzer). Check Linux: typecheck ok, test 554/0, build ok, test 554/0, dist stabil. Nicht committet.
+
+Committed e572fe3 (release-manager). Check linux-x64: typecheck ok, 554 pass 0 fail, build ok, dist unchanged. Not pushed.
