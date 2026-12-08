@@ -34,8 +34,9 @@ rebuild as a plugin on getty-bun, with handlers added.
     `~/.getty`, skipped on Windows.
   - Temporary directories live under one `thinktwice-test-*` root that
     `test/lib/setup.ts` (preloaded via `bunfig.toml`) removes after the run.
-- `dist/hook.js`, `dist/cli.js` built with Bun 1.4.5. No Claude Code session has run
-  the hook yet.
+- `dist/hook.js`, `dist/cli.js` built with Bun 1.4.5. Headless Claude Code sessions
+  ran the hook (2.1.337, then 2.1.339 on 2026-12-08, card k17); README "What has run so
+  far" has the state.
 
 ## Decisions taken
 
@@ -58,10 +59,11 @@ rebuild as a plugin on getty-bun, with handlers added.
 These points are karr cards now (`karr board`); the list keeps their background.
 No work on the homelab or pikachu remains (Getty, 2026-12-06).
 
-1. Live check of an MCP handler against a real server (the hub's MCP hub on
-   `127.0.0.1:3081`) and of an HTTP handler against an OpenAI-compatible endpoint.
-   Open question for the latter: with `reasonPath` the value found is taken as text, so a
-   model answering `{"decision":"deny","reason":…}` inside `choices.0.message.content`
+1. Live check of an HTTP handler against an OpenAI-compatible endpoint (k6; none without
+   a key was reachable on 2026-12-08). The MCP handler ran live that day against the hub's
+   MCP hub and a local stdio server, in a headless session too (k6 notes). Open question
+   for the HTTP handler: with `reasonPath` the value found is taken as text, so a model
+   answering `{"decision":"deny","reason":…}` inside `choices.0.message.content`
    gives an `ack` whose reason is that raw JSON; `decisionPath` cannot reach into it.
    Decide whether a string found at `reasonPath` that decodes to an object with
    `decision`/`reason` is read like a direct answer.
