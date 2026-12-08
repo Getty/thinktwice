@@ -1,0 +1,27 @@
+---
+class: standard
+completed: 2026-12-08T03:16:03Z
+created: 2026-12-08T03:08:21Z
+id: 16
+priority: high
+started: 2026-12-08T03:16:03Z
+status: done
+tags:
+- config
+title: Read <project>/.claude/thinktwice.local.json as a third file
+updated: 2026-12-08T03:16:08Z
+---
+
+Getty 2026-12-08: a user wants custom rules in a project that are not in the repo. Read <project>/.claude/thinktwice.local.json in addition to ~/.claude/thinktwice.json and <project>/.claude/thinktwice.json, in that order; a rule or handler of the same name in a later file replaces the earlier one (local wins). THINKTWICE_CONFIG still names the one file instead of all. CLI: the no-configuration message names all three; `thinktwice rules` lists it as a source. README, skills/thinktwice: the third file, that it belongs in .gitignore (not tracked). Changes: into the 0.11.0 section (not tagged yet). Steps: failing test (test-writer), implementation + docs (worker), review, commit.
+
+Release 0.11.0 ist ohne diese Aenderung raus: Changes-Eintrag unter {{$NEXT}}, nicht in 0.11.0.
+
+2026-12-08 03:10 Step 1 (test-writer): 5 failing tests in test/config.test.ts and test/cli.test.ts (local file not read; CLI message lacks the local path); 431 others pass. Next: worker.
+
+2026-12-08 03:12 Also found (outside worker lane, for main): CLAUDE.md layout row and .claude/skills/thinktwice-core/SKILL.md row for src/config.ts name only the two files; docs/handoff.md line 47 names only .claude/thinktwice.json as project source.
+
+2026-12-08 03:12 Step 2 (worker) done: configFiles in src/config.ts gets <project>/.claude/thinktwice.local.json as third path, header comment updated; src/cli.ts no-configuration message now derived from configFiles(ctx). README (table, merge sentence, .gitignore note, THINKTWICE_CONFIG row) and skills/thinktwice/SKILL.md (description, Writing a rule) updated. Check on linux-x64, Bun 1.4.5: typecheck ok, bun test ./test/ 436 pass 0 fail, build ok; dist/ rebuilt (uncommitted), a second build left it byte-identical. test/ untouched. Next: review.
+
+Review (thinktwice-reviewer): READY_WITH_NITS, linux-x64, 436 pass, dist/ unchanged; order mutation caught by 2 tests. Nits: README trust paragraph names the local file (worker), CLI rules test lists the local source (test-writer), handoff.md wrap (main, done). Changes under {{$NEXT}}.
+
+Committed as f4cf243
