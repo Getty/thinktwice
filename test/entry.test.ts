@@ -78,6 +78,43 @@ describe.skipIf(process.platform === "win32")("dist/ through getty-bun.sh", () =
     expect(closed.stderr).toContain(path);
   });
 
+  test("a stdio MCP handler gets the user's NODE_PATH and BUN_OPTIONS, no GETTY_BUN_*", async () => {
+    const ctx = context();
+    const path = writeConfig(ctx, {
+      rules: [{ id: "probe", pattern: "\\bprobe-env\\b", action: "damage", why: "Shows the server's environment." }],
+      handlers: {
+        damage: {
+          type: "mcp",
+          command: [process.execPath, join(import.meta.dir, "fixtures", "mcp-stdio.ts")],
+          env: { FIXTURE_MODE: "env" },
+          tool: "assess",
+          cache: 0,
+          timeout: 20,
+        },
+      },
+    });
+    // A short PATH: the server's whole env goes into the reason, which handlers.ts cuts at
+    // 4000 chars, and a runner's long PATH would cut off the env=... JSON. The starter
+    // needs only uname, tr and sed on it (/usr/bin on Linux and macOS).
+    const r = await hook("claude-code", claude("probe-env"), {
+      THINKTWICE_CONFIG: path,
+      PATH: "/usr/bin:/bin",
+      NODE_PATH: "/user/node_modules",
+      BUN_OPTIONS: "--smol",
+    });
+    expect([r.code, r.stderr]).toEqual([0, ""]);
+    const out = JSON.parse(r.stdout) as { hookSpecificOutput: Record<string, string> };
+    // The verdict's reason shows the server's answer: "Assessment (damage): env={...}".
+    const reason = out.hookSpecificOutput.permissionDecisionReason!;
+    expect(reason.length, `reason of ${reason.length} chars may be cut at 4000: ${reason.slice(-200)}`).toBeLessThan(4000);
+    const found = /\benv=(\{.*\})$/m.exec(reason);
+    expect(found).not.toBeNull();
+    const env = JSON.parse(found![1]!) as Record<string, string>;
+    expect(env.NODE_PATH).toBe("/user/node_modules");
+    expect(env.BUN_OPTIONS).toBe("--smol");
+    expect(Object.keys(env).filter((k) => k.startsWith("GETTY_BUN_"))).toEqual([]);
+  });
+
   test("bin/thinktwice runs dist/cli.js", async () => {
     const bin = join(ROOT, "bin", "thinktwice");
     expect(await start(["sh", bin, "--version"], "")).toEqual({ code: 0, stdout: `thinktwice ${VERSION}\n`, stderr: "" });
