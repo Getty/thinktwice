@@ -165,6 +165,56 @@ describe("refusal texts (k18)", () => {
   });
 });
 
+// k22: the starter rules run on every Bash command, so a long command must not make one of them
+// quadratic. Each rule is matched (as evaluate() does: checkedText, then matches) against ~100 KB inputs
+// built from the repeated pieces that were slow; the bound is far above linear time and far below quadratic.
+// A regex that backtracks catastrophically never returns and no test timeout interrupts it, so every
+// case runs in its own Bun process that is killed after KILL_MS: such a case is a failure, not a hang.
+describe("the starter rules on long commands (k22)", () => {
+  const starter = JSON.parse(readFileSync(join(import.meta.dir, "..", "examples", "thinktwice.json"), "utf8")) as { rules: { id: string }[] };
+  const SIZE = 100_000;
+  const BOUND_MS = 1000;
+  const KILL_MS = 5000;
+  const CORE = join(import.meta.dir, "..", "src", "core.ts");
+  const rep = (piece: string) => piece.repeat(Math.ceil(SIZE / piece.length));
+  const inputs: Record<string, string> = {
+    "rm -rf a  repeated": rep("rm -rf a "),
+    "echo 'rm -rf x'  repeated": rep("echo 'rm -rf x' "),
+    "rm -r -r -r ...": "rm " + rep("-r "),
+    "git restore -W -W ...": "git restore " + rep("-W "),
+    "dd  repeated": rep("dd "),
+    "compose down  repeated": rep("compose down "),
+    "docker compose down  repeated": rep("docker compose down "),
+  };
+  // reads {rule, input} from stdin, prints the milliseconds the match took
+  const CHILD = `
+    const { compileRule, matches, checkedText } = await import(${JSON.stringify(CORE)});
+    const { rule, input } = JSON.parse(await Bun.stdin.text());
+    const r = compileRule(rule, "k22"), text = checkedText(input);
+    const t0 = performance.now();
+    matches(r, text);
+    console.log(performance.now() - t0);
+  `;
+  for (const [name, input] of Object.entries(inputs)) {
+    for (const rule of starter.rules) {
+      test(`${rule.id} on ${name} takes under ${BOUND_MS} ms`, async () => {
+        const proc = Bun.spawn([process.execPath, "-e", CHILD], {
+          stdin: new TextEncoder().encode(JSON.stringify({ rule, input })),
+          stdout: "pipe",
+          stderr: "pipe",
+          timeout: KILL_MS,
+        });
+        const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+        if (proc.signalCode !== null) throw new Error(`k22 ${rule.id} / ${name}: no answer after ${KILL_MS} ms, killed`);
+        if (code !== 0) throw new Error(`k22 child failed (${code}): ${err}`);
+        const ms = Number(out.trim());
+        if (ms >= BOUND_MS) console.log(`k22 ${rule.id} / ${name}: ${ms.toFixed(0)} ms`);
+        expect(ms).toBeLessThan(BOUND_MS);
+      }, KILL_MS + 10_000);
+    }
+  }
+});
+
 describe("heredocs", () => {
   // k14: was followed by `echo done` and allowed. Another line anywhere in the command means every body is
   // checked (the body could be a script that line runs), so the claim is now: a command that is nothing but

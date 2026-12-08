@@ -9,6 +9,11 @@ Revision history for thinktwice
     not know (a typo such as `actoin`); the rule still applies without it.
   - `thinktwice log` shows each command by its first line after the `# ack:`
     lines, cut at 160 characters, with `(+N lines)` for the rest.
+  - The starter rules `rm-root`, `git-discard`, `host-power`, `disk-wipe` and
+    `db-drop` catch more spellings (split and long options, `git -C`, quoted
+    paths, `ssh -p`, `/sbin/reboot`) and no longer hit `dd of=/dev/null` or
+    `dropdb-tools`; every starter rule, `docker-prune` too, runs in linear
+    time on a long command.
   - `<project>/.claude/thinktwice.local.json` is read after the project's
     file, for rules kept out of the repository; its rules and handlers
     replace those of the same name, and its `action` sets the default. It
