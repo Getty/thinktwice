@@ -381,7 +381,8 @@ thinktwice help | --help | -h             this list (no or another word: the lis
   the user's; it never overwrites.
 - `log` shows the last 20 entries (`-n N`) of `log.jsonl`: commands refused (`denied`), sent
   to the prompt (`asked`), acknowledged (`acked`, with the reasons) or let through by a
-  handler (`allowed`: an `allow` answer or `onError: "allow"`).
+  handler (`allowed`: an `allow` answer or `onError: "allow"`). Each command is shown by its
+  first line after the `# ack:` lines, cut at 160 characters, with `(+N lines)` for the rest.
 
 ## Environment
 

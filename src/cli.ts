@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { ConfigError, claudeDir, configFiles, homeOf, loadConfig, logPath, problems } from "./config.ts";
-import { evaluate, selftest } from "./core.ts";
+import { evaluate, selftest, stripAcks } from "./core.ts";
 import { assess } from "./handlers.ts";
 import type { Assess, Config, Context, Env } from "./types.ts";
 import { VERSION } from "./version.ts";
@@ -120,7 +120,9 @@ function showLog(args: string[], io: Io): number {
     }
     const acks = Object.entries((e.acks ?? {}) as Record<string, string>).map(([k, v]) => `${k}: ${v}`).join("; ");
     io.out(`${e.ts}  ${String(e.event).padEnd(7)}  ${((e.rules ?? []) as string[]).join(",")}${acks ? `  [${acks}]` : ""}`);
-    io.out(`    ${(String(e.command ?? "").split("\n").pop() ?? "").slice(0, 160)}`);
+    const [first = "", ...more] = stripAcks(String(e.command ?? "")).split("\n");
+    const rest = more.length === 0 ? "" : ` (+${more.length} line${more.length === 1 ? "" : "s"})`;
+    io.out(`    ${first.slice(0, 160)}${rest}`);
   }
   return 0;
 }

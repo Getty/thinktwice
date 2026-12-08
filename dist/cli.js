@@ -1076,8 +1076,10 @@ function showLog(args, io) {
     }
     const acks = Object.entries(e.acks ?? {}).map(([k, v]) => `${k}: ${v}`).join("; ");
     io.out(`${e.ts}  ${String(e.event).padEnd(7)}  ${(e.rules ?? []).join(",")}${acks ? `  [${acks}]` : ""}`);
-    io.out(`    ${(String(e.command ?? "").split(`
-`).pop() ?? "").slice(0, 160)}`);
+    const [first = "", ...more] = stripAcks(String(e.command ?? "")).split(`
+`);
+    const rest = more.length === 0 ? "" : ` (+${more.length} line${more.length === 1 ? "" : "s"})`;
+    io.out(`    ${first.slice(0, 160)}${rest}`);
   }
   return 0;
 }

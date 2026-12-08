@@ -206,6 +206,30 @@ describe("log", () => {
     expect((await cli(["log", "-n", "1"], ctx)).out).toBe(all.out.split("\n").slice(2).join("\n"));
   });
 
+  // k20: the command shows its first line (after the ack lines), not the last, and says how many lines follow.
+  test("a multi-line command: first line cut at 160 characters, then (+1 line) or (+N lines)", async () => {
+    const ctx = context();
+    const entry = (command: string) =>
+      JSON.stringify({ ts: "2026-12-01T10:00:00.000Z", event: "denied", rules: ["reboot"], acks: {}, command });
+    const long = "x".repeat(200);
+    writeFileSync(
+      ctx.env.THINKTWICE_LOG!,
+      [
+        entry("cat <<'EOF' > notes.md\nline two\nEOF"),
+        entry("# ack:a approved by the user\n# ack:b approved by the user\nreboot now\nsecond"),
+        entry(`${long}\nb`),
+        entry("reboot one line"),
+      ].join("\n") + "\n",
+    );
+    const lines = (await cli(["log"], ctx)).out.split("\n").filter((l) => l.startsWith("    "));
+    expect(lines).toEqual([
+      "    cat <<'EOF' > notes.md (+2 lines)",
+      "    reboot now (+1 line)",
+      `    ${"x".repeat(160)} (+1 line)`,
+      "    reboot one line",
+    ]);
+  });
+
   test("no log yet", async () => {
     expect(await cli(["log"])).toEqual({ code: 0, out: "", err: "" });
   });
