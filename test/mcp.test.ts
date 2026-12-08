@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 import { compileHandler } from "../src/config.ts";
@@ -203,6 +203,56 @@ describe("finding a server", () => {
     expect(findServer("c", ctx).url).toBe("top");
   });
 
+  describe("a session started below the project folder", () => {
+    /** project = the git root, start = a folder below it. */
+    function below() {
+      const ctx = context();
+      const start = join(ctx.project, "sub", "deeper");
+      mkdirSync(start, { recursive: true });
+      return { ctx: { ...ctx, start }, start };
+    }
+
+    test("a server only in ~/.claude.json's entry for the start folder is found", () => {
+      const { ctx, start } = below();
+      write(join(ctx.home, ".claude.json"), { projects: { [start]: { mcpServers: { a: { url: "start" } } } } });
+      expect(findServer("a", ctx).url).toBe("start");
+    });
+
+    test("the entry for the start folder comes before the one for the project", () => {
+      const { ctx, start } = below();
+      write(join(ctx.home, ".claude.json"), {
+        projects: { [ctx.project]: { mcpServers: { a: { url: "project" } } }, [start]: { mcpServers: { a: { url: "start" } } } },
+      });
+      expect(findServer("a", ctx).url).toBe("start");
+    });
+
+    test("a server only in the project's entry of ~/.claude.json is still found", () => {
+      const { ctx } = below();
+      write(join(ctx.home, ".claude.json"), { projects: { [ctx.project]: { mcpServers: { a: { url: "project" } } } } });
+      expect(findServer("a", ctx).url).toBe("project");
+    });
+
+    test("a server only in the start folder's .mcp.json is found", () => {
+      const { ctx, start } = below();
+      write(join(start, ".mcp.json"), { mcpServers: { a: { url: "start" } } });
+      expect(findServer("a", ctx).url).toBe("start");
+    });
+
+    test("the start folder's .mcp.json comes before the project's", () => {
+      const { ctx, start } = below();
+      write(join(start, ".mcp.json"), { mcpServers: { a: { url: "start" } } });
+      write(join(ctx.project, ".mcp.json"), { mcpServers: { a: { url: "project" }, b: { url: "project" } } });
+      expect(findServer("a", ctx).url).toBe("start");
+      expect(findServer("b", ctx).url).toBe("project");
+    });
+
+    test("a server only in the project root's .mcp.json is found from the subfolder", () => {
+      const { ctx } = below();
+      write(join(ctx.project, ".mcp.json"), { mcpServers: { a: { url: "root" } } });
+      expect(findServer("a", ctx).url).toBe("root");
+    });
+  });
+
   test("CLAUDE_CONFIG_DIR and ~/.mcp.json are read too; broken files are skipped", () => {
     const ctx = context();
     const dir = tmp();
@@ -234,6 +284,15 @@ describe("MCP over stdio", () => {
       decision: "ack",
       reason: `cwd=${realpathSync(ctx.project)}\ntoken=s3cret\ncommand=reboot`,
     });
+  });
+
+  test("the server runs in the folder the session started in, not in the project folder", async () => {
+    const ctx = context({ TOKEN: "t" });
+    const start = join(ctx.project, "sub");
+    mkdirSync(start);
+    const v = await ask(stdio("text"), { ...ctx, start });
+    expect(v.reason).toStartWith(`cwd=${realpathSync(start)}\n`);
+    expect(v.reason).not.toContain(`cwd=${realpathSync(ctx.project)}\n`);
   });
 
   test("command as a string with args, as in .mcp.json", async () => {

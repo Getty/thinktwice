@@ -789,12 +789,12 @@ function encodeToolInput(effect, invocation) {
 
 // src/handler.ts
 import { appendFileSync, mkdirSync as mkdirSync2 } from "fs";
-import { dirname as dirname2 } from "path";
+import { dirname as dirname3 } from "path";
 
 // src/config.ts
-import { existsSync, readFileSync } from "fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "fs";
 import { homedir } from "os";
-import { join } from "path";
+import { dirname, join } from "path";
 
 // src/core.ts
 var MIN_REASON = 15;
@@ -1156,14 +1156,42 @@ function homeOf(env) {
 function claudeDir(ctx) {
   return ctx.env.CLAUDE_CONFIG_DIR || join(ctx.home, ".claude");
 }
+var PROJECT_FILES = ["thinktwice.json", "thinktwice.local.json"];
+function hasProjectFile(dir) {
+  return PROJECT_FILES.some((f) => existsSync(join(dir, ".claude", f)));
+}
+function findProject(start, uid = process.getuid?.()) {
+  let real = start;
+  try {
+    real = realpathSync(start);
+  } catch {}
+  const dirs = [];
+  for (let dir = real;; dir = dirname(dir)) {
+    dirs.push(dir);
+    let git;
+    try {
+      git = lstatSync(join(dir, ".git"), { throwIfNoEntry: false });
+    } catch {
+      return start;
+    }
+    if (git !== undefined) {
+      if (uid !== undefined && git.uid !== uid)
+        return start;
+      return dirs.find(hasProjectFile) ?? start;
+    }
+    if (dirname(dir) === dir)
+      return start;
+  }
+}
 function configFiles(ctx) {
   if (ctx.env.THINKTWICE_CONFIG)
     return [ctx.env.THINKTWICE_CONFIG];
-  return [
+  const files = [
     join(claudeDir(ctx), "thinktwice.json"),
     join(ctx.project, ".claude", "thinktwice.json"),
     join(ctx.project, ".claude", "thinktwice.local.json")
   ];
+  return [...new Set(files)];
 }
 function readConfigFile(path) {
   const data = JSON.parse(readFileSync(path, "utf8"));
@@ -1250,7 +1278,7 @@ function logPath(ctx) {
 // src/handlers.ts
 import { createHash } from "crypto";
 import { mkdirSync, readFileSync as readFileSync3, readdirSync, statSync, unlinkSync, writeFileSync } from "fs";
-import { dirname, join as join3 } from "path";
+import { dirname as dirname2, join as join3 } from "path";
 
 // src/mcp.ts
 import { readFileSync as readFileSync2 } from "fs";
@@ -1493,12 +1521,14 @@ class StdioClient extends Client {
 function serverFiles(ctx) {
   if (ctx.env.THINKTWICE_MCP_FILES)
     return ctx.env.THINKTWICE_MCP_FILES.split(delimiter).filter(Boolean);
-  return [
+  const files = [
+    join2(ctx.start, ".mcp.json"),
     join2(ctx.project, ".mcp.json"),
     join2(ctx.home, ".claude.json"),
     join2(claudeDir(ctx), ".claude.json"),
     join2(ctx.home, ".mcp.json")
   ];
+  return [...new Set(files)];
 }
 function findServer(name, ctx) {
   for (const path of serverFiles(ctx)) {
@@ -1512,7 +1542,7 @@ function findServer(name, ctx) {
       continue;
     const d = data;
     const projects = d.projects ?? {};
-    for (const servers of [projects[ctx.project]?.mcpServers, d.mcpServers]) {
+    for (const servers of [projects[ctx.start]?.mcpServers, projects[ctx.project]?.mcpServers, d.mcpServers]) {
       const found = servers?.[name];
       if (typeof found === "object" && found !== null)
         return found;
@@ -1538,7 +1568,7 @@ function connect(handler, ctx) {
       throw new McpError("the MCP server has neither 'url' nor 'command'");
     const argv = [...Array.isArray(spec.command) ? spec.command : [spec.command], ...spec.args ?? []];
     const userEnv = restoreUserEnv(ctx.env);
-    return new StdioClient(argv.map((a) => expandEnv(String(a), userEnv)), { ...userEnv, ...expandAll(spec.env, userEnv) }, handler.timeout, ctx.project);
+    return new StdioClient(argv.map((a) => expandEnv(String(a), userEnv)), { ...userEnv, ...expandAll(spec.env, userEnv) }, handler.timeout, ctx.start);
   } catch (e) {
     throw failure(e);
   }
@@ -1708,7 +1738,7 @@ function cacheGet(path, ttl) {
 }
 function cachePut(path, verdict) {
   try {
-    const dir = dirname(path);
+    const dir = dirname2(path);
     mkdirSync(dir, { recursive: true });
     const now = Date.now();
     for (const old of readdirSync(dir)) {
@@ -1751,7 +1781,7 @@ function text(value) {
 function log(event, ctx, d, command) {
   try {
     const path = logPath(ctx);
-    mkdirSync2(dirname2(path), { recursive: true });
+    mkdirSync2(dirname3(path), { recursive: true });
     const acks = parseAcks(command);
     const entry = {
       ts: new Date().toISOString(),
@@ -1789,10 +1819,12 @@ function makeHandler(assess2 = assess) {
     const command = text(input?.command) ?? "";
     const native = invocation.native.input;
     const cwd = invocation.location.hostWorkingDirectory ?? invocation.location.processCwd;
+    const start = env.CLAUDE_PROJECT_DIR || cwd;
     const ctx = {
       env,
       home: homeOf(env),
-      project: env.CLAUDE_PROJECT_DIR || cwd,
+      start,
+      project: findProject(start),
       cwd,
       ...invocation.identity.hostSessionId ? { sessionId: invocation.identity.hostSessionId } : {},
       ...text(native.agent_type) ? { agentType: text(native.agent_type) } : {},

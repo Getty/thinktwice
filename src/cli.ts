@@ -3,7 +3,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { ConfigError, claudeDir, configFiles, homeOf, loadConfig, logPath, problems } from "./config.ts";
+import { ConfigError, claudeDir, configFiles, findProject, homeOf, loadConfig, logPath, problems } from "./config.ts";
 import { evaluate, selftest, stripAcks } from "./core.ts";
 import { assess } from "./handlers.ts";
 import type { Assess, Context, Env, LoadedConfig } from "./types.ts";
@@ -33,10 +33,12 @@ class Exit extends Error {
 }
 
 function context(io: Io): Context {
+  const start = io.env.CLAUDE_PROJECT_DIR || io.cwd;
   return {
     env: io.env,
     home: homeOf(io.env),
-    project: io.env.CLAUDE_PROJECT_DIR || io.cwd,
+    start,
+    project: findProject(start),
     cwd: io.cwd,
     sessionId: "thinktwice-check",
   };

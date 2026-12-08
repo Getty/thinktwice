@@ -16,6 +16,15 @@ Revision history for thinktwice
     the agent too. `thinktwice rules` and `thinktwice selftest` list it on a
     `!` line and exit 1. THINKTWICE_ON_FAILURE=closed still fails the hook
     on a broken file.
+  - A session started in a subfolder finds the project's thinktwice files:
+    `<project>` is the nearest folder from the start folder's real path up
+    to the git root with `.claude/thinktwice.json` or
+    `.claude/thinktwice.local.json`; never above the git root, and on Linux
+    and macOS a `.git` of another user is no git root; without git only the
+    start folder.
+  - A handler's MCP server is looked up for the start folder first
+    (`.mcp.json`, `~/.claude.json` projects), then for the project; a stdio
+    server runs in the start folder.
   - `thinktwice rules` and `thinktwice selftest` report every key a rule does
     not know (a typo such as `actoin`); the rule still applies without it.
   - `thinktwice log` shows each command by its first line after the `# ack:`

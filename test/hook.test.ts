@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import { type HookCodec, main } from "@getty/agent-bun-runtime";
@@ -8,7 +8,7 @@ import { codex } from "@getty/agent-bun-runtime/codex";
 
 import { makeHandler } from "../src/handler.ts";
 import type { Assess, Context, Env, Verdict } from "../src/types.ts";
-import { RULES, context, writeConfig } from "./lib/helper.ts";
+import { RULES, assertNoGitAbove, context, tree, writeConfig } from "./lib/helper.ts";
 
 // Recorded by loadguard from Claude Code 2.1.283.
 const RECORDED = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "pre-tool-use.bash.json"), "utf8")) as Record<string, unknown>;
@@ -301,5 +301,63 @@ describe("Codex", () => {
     const { ctx, env } = project();
     const patch = { ...codexInput("*** Begin Patch\nreboot\n*** End Patch", ctx.project), tool_name: "apply_patch" };
     expect((await hook(codex, patch, env)).stdout).toBe("");
+  });
+});
+
+describe("a session started in a subfolder", () => {
+  beforeAll(assertNoGitAbove);
+  const DENY = "ssh root@nas 'zfs destroy tank/old'";
+
+  test("a git repository: the file at the root applies and the command is denied", async () => {
+    const ctx = context();
+    const root = tree({ ".git/": "", ".claude/thinktwice.json": JSON.stringify({ rules: RULES }), "sub/deeper/": "" }, join(ctx.home, "..", "repo"));
+    const r = await hook(claudeCode, claudeInput(DENY), { ...ctx.env, CLAUDE_PROJECT_DIR: join(root, "sub", "deeper") });
+    expect(r.json!.hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(r.json!.hookSpecificOutput.permissionDecisionReason).toContain("[zfs-destroy]");
+  });
+
+  test("a file above the git root is not read: the command runs", async () => {
+    const ctx = context();
+    const base = tree({ ".claude/thinktwice.json": JSON.stringify({ rules: RULES }), "repo/.git/": "", "repo/sub/": "" }, join(ctx.home, "..", "outer"));
+    const r = await hook(claudeCode, claudeInput(DENY), { ...ctx.env, CLAUDE_PROJECT_DIR: join(base, "repo", "sub") });
+    expect(r.stdout).toBe("");
+  });
+
+  test("no git: a file in a parent folder is not read, one in the start folder is", async () => {
+    const ctx = context();
+    const base = tree({ ".claude/thinktwice.json": JSON.stringify({ rules: RULES }), "sub/": "", "own/.claude/thinktwice.json": JSON.stringify({ rules: RULES }) }, join(ctx.home, "..", "nogit"));
+    expect((await hook(claudeCode, claudeInput(DENY), { ...ctx.env, CLAUDE_PROJECT_DIR: join(base, "sub") })).stdout).toBe("");
+    const own = await hook(claudeCode, claudeInput(DENY), { ...ctx.env, CLAUDE_PROJECT_DIR: join(base, "own") });
+    expect(own.json!.hookSpecificOutput.permissionDecision).toBe("deny");
+  });
+
+  test("a handler gets the start folder and the project folder apart", async () => {
+    const ctx = context();
+    const root = tree(
+      { ".git/": "", ".claude/thinktwice.json": JSON.stringify({ rules: [{ ...RULES[1], action: "damage" }], handlers: { damage: { type: "mcp", server: "judge", tool: "assess" } } }), "sub/deeper/": "" },
+      join(ctx.home, "..", "repo2"),
+    );
+    const start = join(root, "sub", "deeper");
+    const seen: Context[] = [];
+    const assess: Assess = async (_n, _h, _r, _c, _t, _a, c) => {
+      seen.push(c);
+      return { decision: "ack", reason: "x" } as Verdict;
+    };
+    await hook(claudeCode, claudeInput("reboot"), { ...ctx.env, CLAUDE_PROJECT_DIR: start }, assess);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.project).toBe(root);
+    expect(seen[0]!.start).toBe(start);
+  });
+
+  test.each(["file", "loop"])("a start that is unusable (%s): the user's file still applies", async (kind) => {
+    const ctx = context();
+    writeConfig(ctx, { rules: RULES }, "user");
+    const base = tree({ "file": "x" }, join(ctx.home, "..", `bad-${kind}`));
+    symlinkSync(join(base, "a"), join(base, "b"));
+    symlinkSync(join(base, "b"), join(base, "a"));
+    const start = kind === "file" ? join(base, "file") : join(base, "a");
+    const r = await hook(claudeCode, claudeInput(DENY), { ...ctx.env, CLAUDE_PROJECT_DIR: start });
+    expect(r.json!.hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(r.json!.hookSpecificOutput.permissionDecisionReason).toContain("[zfs-destroy]");
   });
 });

@@ -138,10 +138,29 @@ All three are read in this order. A rule in a later file replaces the rule with 
 `id` from an earlier one as a whole (restate its `unless`, `examples` too); a later handler
 replaces an earlier one of the same name; a top-level `action` in a later file is the
 default for every rule without its own `action`, those of the earlier files included.
-`THINKTWICE_CONFIG` names one file to read instead of all three. `<project>` is
-`CLAUDE_PROJECT_DIR`, the directory the session was started in, else the hook's working
-directory: a session started in a subdirectory of a repository does not read the
-`.claude/thinktwice*.json` files at the repository's root.
+`THINKTWICE_CONFIG` names one file to read instead of all three.
+
+`<project>` is found from the start folder: `CLAUDE_PROJECT_DIR` (the directory the session
+was started in), else the hook's working directory, resolved to its real path (symlinks
+followed). From there upwards, `<project>` is the nearest folder that holds
+`.claude/thinktwice.json` or `.claude/thinktwice.local.json`, at most up to the git root and
+never above it. The git root is the nearest folder above the real path with a `.git`
+directory or file; on Linux and macOS it counts only when that `.git` entry itself belongs
+to the user, and another user's `.git` counts as no git root (on Windows the owner is not
+checked). So a session started in a subdirectory of a repository reads the files at the
+repository's root. Without a git root, `<project>` is the start folder alone: a file in a
+parent folder is not read. A project file can start a stdio handler, which a folder outside
+the repository, or one of another user, must not do. Only the nearest folder counts; a file
+further up is not merged in. When no folder up to the git root has a file, `<project>` is
+the start folder as given, and `thinktwice init` writes there; when one has, `<project>` is
+that folder's real path, which is also `{project}` in a handler's payload.
+
+A handler's `server` is looked up first for the start folder (`<start>/.mcp.json`, its entry
+in `~/.claude.json`'s `projects`), then for `<project>`; a stdio server runs in the start
+folder. Claude Code 2.1.339, started in a subdirectory, reported the start folder as its
+working directory and read the `.mcp.json` of the git root as well; thinktwice reads that
+file only when the git root is `<project>`, not when the thinktwice files are in a folder
+between.
 
 The local file holds rules for one project that are not committed: add
 `.claude/thinktwice.local.json` to the project's `.gitignore` yourself; thinktwice writes
@@ -355,9 +374,9 @@ Calls one tool of an MCP server, over streamable HTTP or stdio. The server is on
 
 | Key | |
 |---|---|
-| `server` | a server name, looked up in `<project>/.mcp.json`, `~/.claude.json` (the project's `mcpServers` first, then the global ones), `~/.claude/.claude.json` (`$CLAUDE_CONFIG_DIR/.claude.json`), `~/.mcp.json`; `THINKTWICE_MCP_FILES` replaces that list |
+| `server` | a server name, looked up in `<start>/.mcp.json`, `<project>/.mcp.json`, `~/.claude.json` (the `mcpServers` of the start folder's entry in `projects` first, then the project's, then the global ones), `~/.claude/.claude.json` (`$CLAUDE_CONFIG_DIR/.claude.json`), `~/.mcp.json`; `THINKTWICE_MCP_FILES` replaces that list |
 | `url`, `headers` | a streamable HTTP server (SSE-only servers and interactive OAuth logins are not supported; static headers are) |
-| `command`, `args`, `env` | a stdio server, started in the project directory; `command` is a string or a list |
+| `command`, `args`, `env` | a stdio server, started in the start folder, where Claude Code runs the session and its own servers; `command` is a string or a list |
 
 ```json
 {

@@ -1,12 +1,12 @@
 // @bun
 // src/cli.ts
 import { copyFileSync, existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync4 } from "fs";
-import { dirname as dirname2, join as join4 } from "path";
+import { dirname as dirname3, join as join4 } from "path";
 
 // src/config.ts
-import { existsSync, readFileSync } from "fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "fs";
 import { homedir } from "os";
-import { join } from "path";
+import { dirname, join } from "path";
 
 // src/core.ts
 var MIN_REASON = 15;
@@ -368,14 +368,42 @@ function homeOf(env) {
 function claudeDir(ctx) {
   return ctx.env.CLAUDE_CONFIG_DIR || join(ctx.home, ".claude");
 }
+var PROJECT_FILES = ["thinktwice.json", "thinktwice.local.json"];
+function hasProjectFile(dir) {
+  return PROJECT_FILES.some((f) => existsSync(join(dir, ".claude", f)));
+}
+function findProject(start, uid = process.getuid?.()) {
+  let real = start;
+  try {
+    real = realpathSync(start);
+  } catch {}
+  const dirs = [];
+  for (let dir = real;; dir = dirname(dir)) {
+    dirs.push(dir);
+    let git;
+    try {
+      git = lstatSync(join(dir, ".git"), { throwIfNoEntry: false });
+    } catch {
+      return start;
+    }
+    if (git !== undefined) {
+      if (uid !== undefined && git.uid !== uid)
+        return start;
+      return dirs.find(hasProjectFile) ?? start;
+    }
+    if (dirname(dir) === dir)
+      return start;
+  }
+}
 function configFiles(ctx) {
   if (ctx.env.THINKTWICE_CONFIG)
     return [ctx.env.THINKTWICE_CONFIG];
-  return [
+  const files = [
     join(claudeDir(ctx), "thinktwice.json"),
     join(ctx.project, ".claude", "thinktwice.json"),
     join(ctx.project, ".claude", "thinktwice.local.json")
   ];
+  return [...new Set(files)];
 }
 function readConfigFile(path) {
   const data = JSON.parse(readFileSync(path, "utf8"));
@@ -462,7 +490,7 @@ function logPath(ctx) {
 // src/handlers.ts
 import { createHash } from "crypto";
 import { mkdirSync, readFileSync as readFileSync3, readdirSync, statSync, unlinkSync, writeFileSync } from "fs";
-import { dirname, join as join3 } from "path";
+import { dirname as dirname2, join as join3 } from "path";
 
 // src/mcp.ts
 import { readFileSync as readFileSync2 } from "fs";
@@ -736,12 +764,14 @@ class StdioClient extends Client {
 function serverFiles(ctx) {
   if (ctx.env.THINKTWICE_MCP_FILES)
     return ctx.env.THINKTWICE_MCP_FILES.split(delimiter).filter(Boolean);
-  return [
+  const files = [
+    join2(ctx.start, ".mcp.json"),
     join2(ctx.project, ".mcp.json"),
     join2(ctx.home, ".claude.json"),
     join2(claudeDir(ctx), ".claude.json"),
     join2(ctx.home, ".mcp.json")
   ];
+  return [...new Set(files)];
 }
 function findServer(name, ctx) {
   for (const path of serverFiles(ctx)) {
@@ -755,7 +785,7 @@ function findServer(name, ctx) {
       continue;
     const d = data;
     const projects = d.projects ?? {};
-    for (const servers of [projects[ctx.project]?.mcpServers, d.mcpServers]) {
+    for (const servers of [projects[ctx.start]?.mcpServers, projects[ctx.project]?.mcpServers, d.mcpServers]) {
       const found = servers?.[name];
       if (typeof found === "object" && found !== null)
         return found;
@@ -781,7 +811,7 @@ function connect(handler, ctx) {
       throw new McpError("the MCP server has neither 'url' nor 'command'");
     const argv = [...Array.isArray(spec.command) ? spec.command : [spec.command], ...spec.args ?? []];
     const userEnv = restoreUserEnv(ctx.env);
-    return new StdioClient(argv.map((a) => expandEnv(String(a), userEnv)), { ...userEnv, ...expandAll(spec.env, userEnv) }, handler.timeout, ctx.project);
+    return new StdioClient(argv.map((a) => expandEnv(String(a), userEnv)), { ...userEnv, ...expandAll(spec.env, userEnv) }, handler.timeout, ctx.start);
   } catch (e) {
     throw failure(e);
   }
@@ -951,7 +981,7 @@ function cacheGet(path, ttl) {
 }
 function cachePut(path, verdict) {
   try {
-    const dir = dirname(path);
+    const dir = dirname2(path);
     mkdirSync(dir, { recursive: true });
     const now = Date.now();
     for (const old of readdirSync(dir)) {
@@ -1006,10 +1036,12 @@ class Exit extends Error {
   }
 }
 function context(io) {
+  const start = io.env.CLAUDE_PROJECT_DIR || io.cwd;
   return {
     env: io.env,
     home: homeOf(io.env),
-    project: io.env.CLAUDE_PROJECT_DIR || io.cwd,
+    start,
+    project: findProject(start),
     cwd: io.cwd,
     sessionId: "thinktwice-check"
   };
@@ -1084,7 +1116,7 @@ function init(args, io) {
   if (existsSync2(target))
     throw new Exit(1, `thinktwice: ${target} exists, left as it is`);
   mkdirSync2(base, { recursive: true });
-  copyFileSync(join4(dirname2(import.meta.dir), "examples", "thinktwice.json"), target);
+  copyFileSync(join4(dirname3(import.meta.dir), "examples", "thinktwice.json"), target);
   io.out(`wrote ${target}
 edit it, then run \`thinktwice selftest\``);
   return 0;

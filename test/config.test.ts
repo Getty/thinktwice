@@ -1,7 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { realpathSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 
-import { ConfigError, checkUrl, compileHandler, expandEnv, loadConfig, problems } from "../src/config.ts";
-import { RULES, context, writeConfig } from "./lib/helper.ts";
+import { ConfigError, checkUrl, compileHandler, configFiles, expandEnv, findProject, loadConfig, problems } from "../src/config.ts";
+import { RULES, assertNoGitAbove, context, tree, writeConfig } from "./lib/helper.ts";
 
 describe("loadConfig", () => {
   test("no file: no configuration", () => {
@@ -227,5 +229,99 @@ describe("handlers", () => {
     expect(expandEnv("Bearer ${TOKEN}", { TOKEN: "abc" })).toBe("Bearer abc");
     expect(expandEnv("${HOST:-localhost}:1", {})).toBe("localhost:1");
     expect(() => expandEnv("${TOKEN}", {})).toThrow("TOKEN is not set");
+  });
+});
+
+describe("findProject", () => {
+  const cfg = JSON.stringify({ rules: [RULES[0]] });
+  beforeAll(assertNoGitAbove);
+
+  test("a subfolder of a git repository finds the repository's file", () => {
+    const base = tree({ ".git/": "", ".claude/thinktwice.json": cfg, "sub/deeper/": "" });
+    expect(findProject(join(base, "sub", "deeper"))).toBe(base);
+  });
+
+  test("the git root is the limit: a file above it is not found", () => {
+    const base = tree({ ".claude/thinktwice.json": cfg, "repo/.git/": "", "repo/sub/": "" });
+    expect(findProject(join(base, "repo", "sub"))).toBe(join(base, "repo", "sub"));
+  });
+
+  test(".git as a file (worktree, submodule) is a git root too", () => {
+    const base = tree({ ".claude/thinktwice.json": cfg, "wt/.git": "gitdir: /elsewhere", "wt/sub/": "" });
+    expect(findProject(join(base, "wt", "sub"))).toBe(join(base, "wt", "sub"));
+    const inside = tree({ "wt/.git": "gitdir: /elsewhere", "wt/.claude/thinktwice.json": cfg, "wt/sub/": "" });
+    expect(findProject(join(inside, "wt", "sub"))).toBe(join(inside, "wt"));
+  });
+
+  test("no git root: only the start folder, a file in a parent is not found", () => {
+    const base = tree({ ".claude/thinktwice.json": cfg, "sub/": "" });
+    expect(findProject(join(base, "sub"))).toBe(join(base, "sub"));
+  });
+
+  test("no git root: a file in the start folder is the project", () => {
+    const base = tree({ "sub/.claude/thinktwice.json": cfg });
+    expect(findProject(join(base, "sub"))).toBe(join(base, "sub"));
+  });
+
+  test("the nearest folder wins, the levels are not merged", () => {
+    const base = tree({ ".git/": "", ".claude/thinktwice.json": cfg, "sub/.claude/thinktwice.json": cfg, "sub/deeper/": "" });
+    expect(findProject(join(base, "sub", "deeper"))).toBe(join(base, "sub"));
+  });
+
+  test("thinktwice.local.json alone is enough to find the folder", () => {
+    const base = tree({ ".git/": "", ".claude/thinktwice.local.json": cfg, "sub/deeper/": "" });
+    expect(findProject(join(base, "sub", "deeper"))).toBe(base);
+  });
+
+  test("a git repository without any file: the start folder", () => {
+    const base = tree({ ".git/": "", "sub/deeper/": "" });
+    expect(findProject(join(base, "sub", "deeper"))).toBe(join(base, "sub", "deeper"));
+  });
+
+  test("a symlink out of a repository: the repository over the link's path does not count", () => {
+    const outer = tree({ ".git/": "", ".claude/thinktwice.json": cfg });
+    const norepo = tree({ "x/": "" });
+    symlinkSync(join(norepo, "x"), join(outer, "l"));
+    expect(findProject(join(outer, "l"))).toBe(join(outer, "l"));
+  });
+
+  test("a symlink into a repository: the real repository's file is found, its real folder named", () => {
+    const repo = tree({ ".git/": "", ".claude/thinktwice.json": cfg, "sub/": "" });
+    const elsewhere = tree({});
+    symlinkSync(join(repo, "sub"), join(elsewhere, "link"));
+    expect(findProject(join(elsewhere, "link"))).toBe(realpathSync(repo));
+  });
+
+  test.skipIf(process.getuid === undefined)("a .git of another user is no git root: the start folder", () => {
+    const base = tree({ ".git/": "", ".claude/thinktwice.json": cfg, "sub/": "" });
+    expect(findProject(join(base, "sub"), process.getuid!())).toBe(base);
+    expect(findProject(join(base, "sub"), process.getuid!() + 1)).toBe(join(base, "sub"));
+  });
+
+  test("a start that is a file (ENOTDIR) or a symlink loop (ELOOP) does not throw: the start as given", () => {
+    const base = tree({ "file": "x" });
+    symlinkSync(join(base, "a"), join(base, "b"));
+    symlinkSync(join(base, "b"), join(base, "a"));
+    expect(findProject(join(base, "file"))).toBe(join(base, "file"));
+    expect(findProject(join(base, "a"))).toBe(join(base, "a"));
+  });
+
+  test("loadConfig reads the file of the folder findProject names", () => {
+    const base = tree({ ".git/": "", ".claude/thinktwice.json": cfg, "home/.claude/": "", "sub/deeper/": "" });
+    const ctx = { ...context(), home: join(base, "home"), project: findProject(join(base, "sub", "deeper")) };
+    ctx.env = { ...ctx.env, HOME: ctx.home };
+    expect(loadConfig(ctx)!.rules.map((r) => r.id)).toEqual(["zfs-destroy"]);
+  });
+});
+
+describe("configFiles", () => {
+  test("the git root is HOME: the user file is the project file, listed once", () => {
+    const home = tree({ ".git/": "", ".claude/thinktwice.json": JSON.stringify({ rules: [RULES[0]] }), "sub/": "" });
+    const ctx = { ...context(), home, project: findProject(join(home, "sub")) };
+    ctx.env = { ...ctx.env, HOME: home };
+    const files = configFiles(ctx);
+    expect(files.filter((f) => f === join(home, ".claude", "thinktwice.json"))).toHaveLength(1);
+    expect(new Set(files).size).toBe(files.length);
+    expect(loadConfig(ctx)!.sources).toHaveLength(1);
   });
 });

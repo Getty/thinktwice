@@ -73,6 +73,9 @@ export interface Verdict {
 export interface Context {
   env: Env;
   home: string;
+  /** The folder the session started in: CLAUDE_PROJECT_DIR, else the working directory. */
+  start: string;
+  /** Where the project files are, found from `start` by findProject. */
   project: string;
   cwd?: string;
   sessionId?: string;

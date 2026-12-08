@@ -73,8 +73,11 @@ wrong goes to the user, with the command it stopped.
 Rules live in `~/.claude/thinktwice.json` (every project),
 `<project>/.claude/thinktwice.json` (one project) and `<project>/.claude/thinktwice.local.json`
 (one project, not committed: the user lists it in `.gitignore`), read in this order; a rule
-with the same `id` in a later file replaces the earlier rule as a whole. `why` is required;
-give every rule `examples`, and `check` where there is something to look at first:
+with the same `id` in a later file replaces the earlier rule as a whole. `<project>` is the
+nearest folder from the session's start folder upwards with one of the two project files,
+at most up to the git root (a `.git` the user owns, above the real path); without git, only
+the start folder. `why` is required; give every rule `examples`, and `check` where there is
+something to look at first:
 
 ```json
 {

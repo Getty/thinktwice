@@ -4,7 +4,7 @@ import type { HookEffect, HookHandler } from "@getty/agent-bun-runtime";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { homeOf, loadConfig, logPath } from "./config.ts";
+import { findProject, homeOf, loadConfig, logPath } from "./config.ts";
 import { type Decision, evaluate, parseAcks } from "./core.ts";
 import { assess as callHandler } from "./handlers.ts";
 import type { Assess, BrokenFile, Context } from "./types.ts";
@@ -61,10 +61,12 @@ export function makeHandler(assess: Assess = callHandler): HookHandler {
     const command = text(input?.command) ?? "";
     const native = invocation.native.input;
     const cwd = invocation.location.hostWorkingDirectory ?? invocation.location.processCwd;
+    const start = env.CLAUDE_PROJECT_DIR || cwd;
     const ctx: Context = {
       env,
       home: homeOf(env),
-      project: env.CLAUDE_PROJECT_DIR || cwd,
+      start,
+      project: findProject(start),
       cwd,
       ...(invocation.identity.hostSessionId ? { sessionId: invocation.identity.hostSessionId } : {}),
       ...(text(native.agent_type) ? { agentType: text(native.agent_type)! } : {}),

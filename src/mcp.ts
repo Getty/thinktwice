@@ -250,15 +250,17 @@ export class StdioClient extends Client {
   }
 }
 
-/** The files a server name is looked up in, nearest first. */
+/** The files a server name is looked up in, nearest first: the start folder's, then the project's. */
 export function serverFiles(ctx: Context): string[] {
   if (ctx.env.THINKTWICE_MCP_FILES) return ctx.env.THINKTWICE_MCP_FILES.split(delimiter).filter(Boolean);
-  return [
+  const files = [
+    join(ctx.start, ".mcp.json"),
     join(ctx.project, ".mcp.json"),
     join(ctx.home, ".claude.json"),
     join(claudeDir(ctx), ".claude.json"),
     join(ctx.home, ".mcp.json"),
   ];
+  return [...new Set(files)];
 }
 
 export function findServer(name: string, ctx: Context): Json {
@@ -272,7 +274,7 @@ export function findServer(name: string, ctx: Context): Json {
     if (typeof data !== "object" || data === null) continue;
     const d = data as Json;
     const projects = (d.projects ?? {}) as Record<string, Json | undefined>;
-    for (const servers of [projects[ctx.project]?.mcpServers, d.mcpServers]) {
+    for (const servers of [projects[ctx.start]?.mcpServers, projects[ctx.project]?.mcpServers, d.mcpServers]) {
       const found = (servers as Record<string, unknown> | undefined)?.[name];
       if (typeof found === "object" && found !== null) return found as Json;
     }
@@ -304,7 +306,9 @@ export function connect(handler: Handler, ctx: Context): Client {
       argv.map((a) => expandEnv(String(a), userEnv)),
       { ...userEnv, ...expandAll(spec.env, userEnv) },
       handler.timeout,
-      ctx.project,
+      // Where Claude Code starts the session, and so its own stdio servers: the same
+      // server definition runs in the same folder whoever starts it.
+      ctx.start,
     );
   } catch (e) {
     throw failure(e);

@@ -4,14 +4,22 @@
 //   <project>/.claude/thinktwice.json          for one project
 //   <project>/.claude/thinktwice.local.json    for one project, not committed
 //
+// <project> is found from the start folder (CLAUDE_PROJECT_DIR, else the working
+// directory), resolved to its real path, upwards: the nearest folder with one of the
+// two project files, at most up to the git root, never above it, since a project file
+// can start a stdio handler. The git root is the nearest folder with a `.git` entry;
+// on POSIX only one the user owns counts, another user's `.git` is as if there were
+// none. Without a git root, or without such a folder, it is the start folder as given.
+// Only the nearest folder counts; levels are not merged.
+//
 // All three are read in this order; a rule or handler of a later file replaces
 // the one of the same name from an earlier file. THINKTWICE_CONFIG names one
 // file to read instead of all three. A broken file is skipped whole and reported;
 // the valid ones still count.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { BUILTIN_ACTIONS, ID_RE, compileRule } from "./core.ts";
 import type { Config, Context, Env, Handler, LoadedConfig, Rule } from "./types.ts";
@@ -106,13 +114,57 @@ export function claudeDir(ctx: Pick<Context, "env" | "home">): string {
   return ctx.env.CLAUDE_CONFIG_DIR || join(ctx.home, ".claude");
 }
 
+const PROJECT_FILES = ["thinktwice.json", "thinktwice.local.json"];
+
+function hasProjectFile(dir: string): boolean {
+  return PROJECT_FILES.some((f) => existsSync(join(dir, ".claude", f)));
+}
+
+/**
+ * The project folder for a session started in `start`: from the real path of `start`
+ * upwards, the nearest folder up to and including the git root that holds a project
+ * file (its real path), else `start` as given. Without a git root, `start`.
+ *
+ * A git root is a folder with a `.git` entry (directory or file). With `uid` (POSIX)
+ * it counts only when that entry itself belongs to `uid`. Another user's `.git` ends the
+ * search like no git root: their folders above `start` must not configure, or start
+ * stdio handlers in, this user's session. lstat, not stat, is meant to keep a `.git`
+ * symlink another user placed from passing as its target's owner (not tested: that
+ * needs a second user). An lstat that fails other than with ENOENT (start is a file,
+ * a symlink loop, no permission) ends the search like no git root too.
+ */
+export function findProject(start: string, uid: number | undefined = process.getuid?.()): string {
+  let real = start;
+  try {
+    real = realpathSync(start);
+  } catch {
+    // keep the path as given
+  }
+  const dirs: string[] = [];
+  for (let dir = real; ; dir = dirname(dir)) {
+    dirs.push(dir);
+    let git: ReturnType<typeof lstatSync>;
+    try {
+      git = lstatSync(join(dir, ".git"), { throwIfNoEntry: false });
+    } catch {
+      return start;
+    }
+    if (git !== undefined) {
+      if (uid !== undefined && git.uid !== uid) return start;
+      return dirs.find(hasProjectFile) ?? start;
+    }
+    if (dirname(dir) === dir) return start;
+  }
+}
+
 export function configFiles(ctx: Pick<Context, "env" | "home" | "project">): string[] {
   if (ctx.env.THINKTWICE_CONFIG) return [ctx.env.THINKTWICE_CONFIG];
-  return [
+  const files = [
     join(claudeDir(ctx), "thinktwice.json"),
     join(ctx.project, ".claude", "thinktwice.json"),
     join(ctx.project, ".claude", "thinktwice.local.json"),
   ];
+  return [...new Set(files)];
 }
 
 interface FileConfig {

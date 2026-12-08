@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { run } from "../src/cli.ts";
 import type { Context } from "../src/types.ts";
 import { VERSION } from "../src/version.ts";
-import { RULES, context, tmp, writeConfig } from "./lib/helper.ts";
+import { RULES, context, tmp, tree, writeConfig } from "./lib/helper.ts";
 
 const EXAMPLES = join(dirname(import.meta.dir), "examples", "thinktwice.json");
 
@@ -274,5 +274,28 @@ describe("log", () => {
 
   test("no log yet", async () => {
     expect(await cli(["log"])).toEqual({ code: 0, out: "", err: "" });
+  });
+});
+
+describe("run from a subfolder of a git repository", () => {
+  function repo() {
+    const ctx = context();
+    const root = tree({ ".git/": "", ".claude/thinktwice.json": JSON.stringify({ rules: RULES }), "sub/deeper/": "" }, join(ctx.home, "..", "repo"));
+    return { ctx, sub: join(root, "sub", "deeper") };
+  }
+
+  test("rules lists the repository's rules", async () => {
+    const { ctx, sub } = repo();
+    const r = await cli(["rules"], { ...ctx, project: sub });
+    expect(r.err).not.toContain("no configuration");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("zfs-destroy");
+  });
+
+  test("check stops a command the repository's rules match", async () => {
+    const { ctx, sub } = repo();
+    const r = await cli(["check", "zfs destroy tank/old"], { ...ctx, project: sub });
+    expect(r.err).not.toContain("no configuration");
+    expect(r.out).toStartWith("deny  (rules: zfs-destroy)");
   });
 });
