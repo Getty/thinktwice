@@ -9,7 +9,8 @@ rebuild as a plugin on getty-bun, with handlers added.
 - `src/` complete: rules (`pattern`, `commands`, `unless`, `action`), actions `ack`,
   `block`, `ask`, handler; handlers `http` and `mcp` with `onError`, `mayAllow`,
   `reasonPath`, `decisionPath`, `body`/`arguments` templates, verdict cache; CLI.
-- `bun run typecheck` clean; `bun test ./test/`: 158 pass on Linux x64, Bun 1.4.5:
+- `bun run typecheck` clean; `bun test ./test/`: 621 pass, 16 skip (the Windows branches)
+  on Linux x64, Bun 1.4.5 (2026-12-08):
   - `core`, `config`: rules, acks, heredocs, config files; `evaluate()` with one call per
     handler for all its rules.
   - `handlers`: payload, `render`, `interpret`; HTTP handler against `Bun.serve` (JSON,
@@ -20,18 +21,19 @@ rebuild as a plugin on getty-bun, with handlers added.
   - `mcp`: streamable HTTP (JSON; SSE in 7-byte pieces with CRLF, comments,
     notifications, a stray answer, multi-line `data:`; session and protocol headers,
     DELETE at the end), tool/RPC/HTTP errors, servers from `.mcp.json` and
-    `~/.claude.json` (lookup order, `THINKTWICE_MCP_FILES`); stdio with
+    `~/.claude.json` (lookup order: start folder before project, `THINKTWICE_MCP_FILES`); stdio with
     `test/fixtures/mcp-stdio.ts` on `process.execPath` (cwd, env, noise, a request from
     the server, exit, timeout, missing binary).
   - `hook`: `makeHandler` through `main()` with `claudeCode` (the recorded
     `test/fixtures/pre-tool-use.bash.json`) and `codex`; log entries; context handed
-    to the handler; broken configuration is exit 1 with the file named.
+    to the handler; a broken configuration file is skipped and named, the valid files
+    still apply; exit 2 only with `THINKTWICE_ON_FAILURE=closed` (k24).
   - `cli`: every command; `selftest` and `init` with `examples/thinktwice.json`.
   - `version`: `src/version.ts` equals `package.json`.
   - `entry`: `dist/hook.js` (both hosts, unknown host, `THINKTWICE_ON_FAILURE=closed`
-    gives exit 2) and `bin/thinktwice` through `bootstrap/getty-bun.sh`. It tests the
-    committed `dist/`, so build first; it uses the runtime in `GETTY_HOME` or
-    `~/.getty`, skipped on Windows.
+    gives exit 2) and `bin/thinktwice` through `bootstrap/getty-bun.sh`, on Windows through
+    `bootstrap/getty-bun.cmd` under cmd.exe, PowerShell 5.1 and pwsh (k13). It tests the
+    committed `dist/`, so build first; it uses the runtime in `GETTY_HOME` or `~/.getty`.
   - Temporary directories live under one `thinktwice-test-*` root that
     `test/lib/setup.ts` (preloaded via `bunfig.toml`) removes after the run.
 - `dist/hook.js`, `dist/cli.js` built with Bun 1.4.5. Headless Claude Code sessions
@@ -53,6 +55,12 @@ rebuild as a plugin on getty-bun, with handlers added.
   `mayAllow` (pinned in `test/handlers.test.ts`).
 - License Artistic-2.0, like the newer plugins (the Python original said MIT).
 - Config keys are camelCase (`onError`, `mayAllow`, `reasonPath`, `decisionPath`).
+- 2026-12-08 (hub agent-developer k17): the stop text asks for the user's own words that
+  approved the action, quoted in the ack (k25); a broken file is skipped and reported
+  (k24); project files are found upward from the start folder to the user's git root,
+  never above it, nearest folder wins (k23); checked text over 32 KiB is stopped
+  unchecked, not ack-able, and `selftest` warns about slow patterns (k30); `parse: "json"`
+  per handler, `allow` still bound to `mayAllow` (k6); a Windows job in CI (k13).
 
 ## Open
 
@@ -60,19 +68,16 @@ These points are karr cards now (`karr board`); the list keeps their background.
 No work on the homelab or pikachu remains (Getty, 2026-12-06).
 
 1. Live check of an HTTP handler against an OpenAI-compatible endpoint (k6; none without
-   a key was reachable on 2026-12-08). The MCP handler ran live that day against the hub's
-   MCP hub and a local stdio server, in a headless session too (k6 notes). Open question
-   for the HTTP handler: with `reasonPath` the value found is taken as text, so a model
-   answering `{"decision":"deny","reason":…}` inside `choices.0.message.content`
-   gives an `ack` whose reason is that raw JSON; `decisionPath` cannot reach into it.
-   Decide whether a string found at `reasonPath` that decodes to an object with
-   `decision`/`reason` is read like a direct answer.
+   a key was reachable on 2026-12-08; `parse: "json"` ran against a local stub only). The
+   MCP handler ran live that day against the hub's MCP hub and a local stdio server, in a
+   headless session too (k6 notes). The reasonPath question is decided: `parse: "json"`.
+   Related: k32, a cached `allow` bypasses a later `mayAllow: false`; fix before the
+   first tag.
 2. `README.md`, `skills/thinktwice/SKILL.md` (writing rules and handlers, what to do when
    a command was stopped), a setup skill per `getty-bun-integration`.
-3. `.github/workflows/ci.yml`: starter `ensure`, `bun install --frozen-lockfile`,
-   typecheck, test, rebuild `dist/` and `git diff --exit-code`, starters `cmp` against
-   agent-bun-runtime at the tag, pin check. `test/entry.test.ts` needs the `ensure`
-   first and runs on the rebuilt `dist/`.
+3. `.github/workflows/ci.yml` exists (Linux, macOS; a `windows` job since k13). The
+   `windows` job and the hook-line step of `check` have not run yet: the first push shows
+   them.
 4. Codex: the entry already takes `codex` (an `ask` becomes a deny there); manifest, hook
    file and marketplace entry are missing.
 5. Publish: `Getty/thinktwice` is public since 2026-12-06; the entry in `~/dev/marketplace`
