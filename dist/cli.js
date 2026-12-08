@@ -366,7 +366,11 @@ function claudeDir(ctx) {
 function configFiles(ctx) {
   if (ctx.env.THINKTWICE_CONFIG)
     return [ctx.env.THINKTWICE_CONFIG];
-  return [join(claudeDir(ctx), "thinktwice.json"), join(ctx.project, ".claude", "thinktwice.json")];
+  return [
+    join(claudeDir(ctx), "thinktwice.json"),
+    join(ctx.project, ".claude", "thinktwice.json"),
+    join(ctx.project, ".claude", "thinktwice.local.json")
+  ];
 }
 function loadConfig(ctx) {
   const named = Boolean(ctx.env.THINKTWICE_CONFIG);
@@ -989,7 +993,7 @@ function context(io) {
 function load(ctx) {
   const config = loadConfig(ctx);
   if (config === undefined) {
-    throw new Exit(1, `thinktwice: no configuration (looked for ${join4(claudeDir(ctx), "thinktwice.json")} and ` + `${join4(ctx.project, ".claude", "thinktwice.json")}); try \`thinktwice init\``);
+    throw new Exit(1, `thinktwice: no configuration (looked for ${configFiles(ctx).join(", ")}); try \`thinktwice init\``);
   }
   return config;
 }

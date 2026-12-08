@@ -1,10 +1,12 @@
 // Where the rules and handlers come from.
 //
-//   ~/.claude/thinktwice.json            for every project of this user
-//   <project>/.claude/thinktwice.json    for one project
+//   ~/.claude/thinktwice.json                  for every project of this user
+//   <project>/.claude/thinktwice.json          for one project
+//   <project>/.claude/thinktwice.local.json    for one project, not committed
 //
-// Both are read; a project rule or handler replaces the user's one of the same
-// name. THINKTWICE_CONFIG names one file to read instead of both.
+// All three are read in this order; a rule or handler of a later file replaces
+// the one of the same name from an earlier file. THINKTWICE_CONFIG names one
+// file to read instead of all three.
 
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -105,7 +107,11 @@ export function claudeDir(ctx: Pick<Context, "env" | "home">): string {
 
 export function configFiles(ctx: Pick<Context, "env" | "home" | "project">): string[] {
   if (ctx.env.THINKTWICE_CONFIG) return [ctx.env.THINKTWICE_CONFIG];
-  return [join(claudeDir(ctx), "thinktwice.json"), join(ctx.project, ".claude", "thinktwice.json")];
+  return [
+    join(claudeDir(ctx), "thinktwice.json"),
+    join(ctx.project, ".claude", "thinktwice.json"),
+    join(ctx.project, ".claude", "thinktwice.local.json"),
+  ];
 }
 
 /** The merged configuration, or undefined when no file exists. */

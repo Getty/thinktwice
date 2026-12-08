@@ -33,8 +33,8 @@ export function context(env: Record<string, string> = {}): Context {
   };
 }
 
-export function writeConfig(ctx: Context, data: unknown, where: "project" | "user" = "project"): string {
-  const path = join(where === "project" ? ctx.project : ctx.home, ".claude", "thinktwice.json");
+export function writeConfig(ctx: Context, data: unknown, where: "project" | "user" | "local" = "project"): string {
+  const path = join(where === "user" ? ctx.home : ctx.project, ".claude", where === "local" ? "thinktwice.local.json" : "thinktwice.json");
   writeFileSync(path, typeof data === "string" ? data : JSON.stringify(data));
   return path;
 }

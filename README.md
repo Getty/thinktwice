@@ -104,19 +104,26 @@ modes, the plugin installed from a marketplace, and a handler in a live session.
 |---|---|
 | `~/.claude/thinktwice.json` (`$CLAUDE_CONFIG_DIR/thinktwice.json`) | every project of this user |
 | `<project>/.claude/thinktwice.json` | one project |
+| `<project>/.claude/thinktwice.local.json` | one project, for rules you keep out of its repository |
 
-Both are read, the user's file first. A project rule replaces the user's rule with the same
-`id` as a whole (restate its `unless`, `examples` too); a project handler replaces the
-user's handler of the same name; a top-level `action` in the project file is the default
-for every rule without its own `action`, the user's rules included. `THINKTWICE_CONFIG`
-names one file to read instead of both.
+All three are read in this order. A rule in a later file replaces the rule with the same
+`id` from an earlier one as a whole (restate its `unless`, `examples` too); a later handler
+replaces an earlier one of the same name; a top-level `action` in a later file is the
+default for every rule without its own `action`, those of the earlier files included.
+`THINKTWICE_CONFIG` names one file to read instead of all three.
+
+The local file holds rules for one project that are not committed: add
+`.claude/thinktwice.local.json` to the project's `.gitignore` yourself; thinktwice writes
+nothing there, and `thinktwice init` writes the project or the user file, not this one.
 
 A broken file (bad JSON, a bad regex, a rule without `why`) stops the hook with the file
 named and exit 1, after which the command runs (see `THINKTWICE_ON_FAILURE`). Run
 `thinktwice selftest` after every edit.
 
-A project file is as trusted as the project's `.claude/settings.json`: a handler in it sends
-commands to a URL or starts a program. Read it before working in a repository you cloned.
+Both project files, the local one included, are as trusted as the project's
+`.claude/settings.json`: a handler in either sends commands to a URL or starts a program.
+thinktwice does not check whether the local file is ignored, so a repository you cloned can
+carry either file. Read both before working in it.
 
 ### Rules
 
@@ -379,7 +386,7 @@ thinktwice help | --help | -h             this list (no or another word: the lis
 | Variable | |
 |---|---|
 | `THINKTWICE_ON_FAILURE` | `closed`: a hook that fails (a broken configuration, say) refuses the command. Default: the command runs and the error is shown. It does not cover a runtime that is not installed yet (above) |
-| `THINKTWICE_CONFIG` | one configuration file instead of the user's and the project's |
+| `THINKTWICE_CONFIG` | one configuration file instead of the user's, the project's and the local one |
 | `THINKTWICE_MCP_FILES` | the files MCP server names are looked up in, separated like `PATH` |
 | `THINKTWICE_STATE` | the state directory (log, handler cache); default on Windows `%LOCALAPPDATA%\thinktwice`, else `$XDG_STATE_HOME/thinktwice`, else `~/.local/state/thinktwice` |
 | `THINKTWICE_LOG` | the log file; default `<state>/log.jsonl` |

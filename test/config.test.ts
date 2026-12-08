@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { checkUrl, compileHandler, expandEnv, loadConfig, problems } from "../src/config.ts";
+import { ConfigError, checkUrl, compileHandler, expandEnv, loadConfig, problems } from "../src/config.ts";
 import { RULES, context, writeConfig } from "./lib/helper.ts";
 
 describe("loadConfig", () => {
@@ -36,6 +36,69 @@ describe("loadConfig", () => {
     writeConfig(ctx, { rules: [RULES[1]] });
     const cfg = loadConfig({ ...ctx, env: { ...ctx.env, THINKTWICE_CONFIG: path } })!;
     expect(cfg.rules.map((r) => r.id)).toEqual(["zfs-destroy"]);
+  });
+
+  test("the local file comes last: user, project, local; the later rule and handler win by name", () => {
+    const ctx = context();
+    writeConfig(ctx, {
+      handlers: { damage: { type: "http", url: "https://user.example/a" } },
+      rules: [RULES[0], { ...RULES[1], why: "from the user" }],
+    }, "user");
+    writeConfig(ctx, {
+      action: "ack",
+      handlers: { damage: { type: "http", url: "https://project.example/a" }, kept: { type: "http", url: "https://project.example/k" } },
+      rules: [{ ...RULES[1], why: "from the project" }, RULES[3]],
+    });
+    const local = writeConfig(ctx, {
+      action: "damage",
+      handlers: { damage: { type: "http", url: "https://local.example/a" } },
+      rules: [{ ...RULES[1], why: "from the local file" }, RULES[2]],
+    }, "local");
+    const cfg = loadConfig(ctx)!;
+    expect(cfg.rules.map((r) => r.id)).toEqual(["zfs-destroy", "rm-r", "reboot", "rm-rf-root"]);
+    expect(cfg.rules.find((r) => r.id === "reboot")!.why).toBe("from the local file");
+    expect(cfg.handlers.damage!.url).toBe("https://local.example/a");
+    expect(Object.keys(cfg.handlers).sort()).toEqual(["damage", "kept"]);
+    expect(cfg.defaultAction).toBe("damage");
+    expect(cfg.sources).toHaveLength(3);
+    expect(cfg.sources[2]).toBe(local);
+    expect(problems(cfg)).toEqual([]);
+  });
+
+  test("the local file alone is read", () => {
+    const ctx = context();
+    const local = writeConfig(ctx, { rules: [RULES[0]] }, "local");
+    const cfg = loadConfig(ctx)!;
+    expect(cfg).toBeDefined();
+    expect(cfg.rules.map((r) => r.id)).toEqual(["zfs-destroy"]);
+    expect(cfg.sources).toEqual([local]);
+  });
+
+  test("a local file without an action keeps the earlier default", () => {
+    const ctx = context();
+    writeConfig(ctx, { action: "block", rules: [RULES[0]] });
+    writeConfig(ctx, { rules: [RULES[1]] }, "local");
+    const cfg = loadConfig(ctx)!;
+    expect(cfg.rules.map((r) => r.id)).toEqual(["zfs-destroy", "reboot"]);
+    expect(cfg.defaultAction).toBe("block");
+  });
+
+  test("THINKTWICE_CONFIG ignores the local file", () => {
+    const ctx = context();
+    const path = writeConfig(ctx, { rules: [RULES[0]] }, "user");
+    writeConfig(ctx, { rules: [RULES[1]] });
+    writeConfig(ctx, { rules: [RULES[2]] }, "local");
+    const cfg = loadConfig({ ...ctx, env: { ...ctx.env, THINKTWICE_CONFIG: path } })!;
+    expect(cfg.rules.map((r) => r.id)).toEqual(["zfs-destroy"]);
+    expect(cfg.sources).toEqual([path]);
+  });
+
+  test("a broken local file throws a ConfigError naming its path", () => {
+    const ctx = context();
+    writeConfig(ctx, { rules: [RULES[0]] });
+    const local = writeConfig(ctx, "{broken", "local");
+    expect(() => loadConfig(ctx)).toThrow(local);
+    expect(() => loadConfig(ctx)).toThrow(ConfigError);
   });
 
   test.each([

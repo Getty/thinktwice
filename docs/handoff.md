@@ -45,7 +45,8 @@ rebuild as a plugin on getty-bun, with handlers added.
 - Hook line: the `.cmd` polyglot with `run`, timeout 600. The handler timeout is capped
   at 100 s.
 - Handlers and MCP server names may come from the project (`.claude/thinktwice.json`,
-  `.mcp.json`): a project's file is as trusted as its `settings.json` hooks.
+  `.claude/thinktwice.local.json`, `.mcp.json`): a project's file is as trusted as its
+  `settings.json` hooks.
 - A handler's `allow` counts only with `mayAllow: true`; otherwise it becomes `ack`.
   `onError: "allow"` is the configuration's own choice and lets the command run without
   `mayAllow` (pinned in `test/handlers.test.ts`).

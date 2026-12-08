@@ -1,6 +1,6 @@
 ---
 name: thinktwice
-description: "Use when a Bash command was stopped by thinktwice ('thinktwice: this command was stopped', 'needs the user's confirmation', '# ack:<id>'), when writing or changing thinktwice rules or handlers (thinktwice.json, ~/.claude/thinktwice.json, .claude/thinktwice.json), when running thinktwice check, rules, selftest, init or log, or when the thinktwice hook fails with a 'getty-bun: ' or 'agent-bun-runtime: ' line."
+description: "Use when a Bash command was stopped by thinktwice ('thinktwice: this command was stopped', 'needs the user's confirmation', '# ack:<id>'), when writing or changing thinktwice rules or handlers (thinktwice.json, ~/.claude/thinktwice.json, .claude/thinktwice.json, .claude/thinktwice.local.json), when running thinktwice check, rules, selftest, init or log, or when the thinktwice hook fails with a 'getty-bun: ' or 'agent-bun-runtime: ' line."
 ---
 
 # thinktwice
@@ -60,10 +60,11 @@ outcome. Report the failure to the user if it repeats.
 
 ## Writing a rule
 
-Rules live in `~/.claude/thinktwice.json` (every project) and
-`<project>/.claude/thinktwice.json` (one project; a rule with the same `id` replaces the
-user's rule as a whole). `why` is required; give every rule `examples`, and `check` where
-there is something to look at first:
+Rules live in `~/.claude/thinktwice.json` (every project),
+`<project>/.claude/thinktwice.json` (one project) and `<project>/.claude/thinktwice.local.json`
+(one project, not committed: the user lists it in `.gitignore`), read in this order; a rule
+with the same `id` in a later file replaces the earlier rule as a whole. `why` is required;
+give every rule `examples`, and `check` where there is something to look at first:
 
 ```json
 {

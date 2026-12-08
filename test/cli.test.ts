@@ -45,9 +45,13 @@ describe("thinktwice", () => {
   });
 
   test("no configuration", async () => {
-    const r = await cli(["rules"]);
+    const ctx = context();
+    const r = await cli(["rules"], ctx);
     expect(r.code).toBe(1);
     expect(r.err).toContain("thinktwice: no configuration");
+    expect(r.err).toContain(join(ctx.home, ".claude", "thinktwice.json"));
+    expect(r.err).toContain(join(ctx.project, ".claude", "thinktwice.json"));
+    expect(r.err).toContain(join(ctx.project, ".claude", "thinktwice.local.json"));
     expect(r.err).toContain("try `thinktwice init`");
   });
 
@@ -97,11 +101,13 @@ describe("rules", () => {
     const ctx = context();
     const user = writeConfig(ctx, { rules: [RULES[0]], handlers: { judge: { type: "mcp", server: "local", tool: "assess" } } }, "user");
     const project = writeConfig(ctx, { rules: [RULES[2], { ...RULES[1], action: "nobody" }] });
+    const local = writeConfig(ctx, { rules: [] }, "local");
     const r = await cli(["rules"], ctx);
     expect(r.code).toBe(0);
     expect(r.out.split("\n")).toEqual([
       `# ${user}`,
       `# ${project}`,
+      `# ${local}`,
       "zfs-destroy  ack       Deletes data for good.",
       "rm-rf-root   block     Deletes the root file system.",
       "reboot       nobody    Interrupts services.",

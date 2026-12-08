@@ -15,7 +15,7 @@ Source: `CLAUDE.md`, `Changes`.
 | Path | What |
 |---|---|
 | `src/core.ts` | rules, `# ack:` lines, heredocs, `evaluate()` |
-| `src/config.ts` | `~/.claude/thinktwice.json` + `<project>/.claude/thinktwice.json`, validation |
+| `src/config.ts` | `~/.claude/thinktwice.json`, `<project>/.claude/thinktwice.json`, `<project>/.claude/thinktwice.local.json` (in that order), validation |
 | `src/handlers.ts` | handler payload, templates, answer parsing, verdict cache, `assess()` |
 | `src/mcp.ts` | minimal MCP client (streamable HTTP, stdio) |
 | `src/handler.ts`, `src/hook.ts` | hook handler and entry (`dist/hook.js <host>`, host `claude-code` or `codex`) |

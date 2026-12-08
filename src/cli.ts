@@ -3,7 +3,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { ConfigError, claudeDir, homeOf, loadConfig, logPath, problems } from "./config.ts";
+import { ConfigError, claudeDir, configFiles, homeOf, loadConfig, logPath, problems } from "./config.ts";
 import { evaluate, selftest } from "./core.ts";
 import { assess } from "./handlers.ts";
 import type { Assess, Config, Context, Env } from "./types.ts";
@@ -45,8 +45,7 @@ function context(io: Io): Context {
 function load(ctx: Context): Config {
   const config = loadConfig(ctx);
   if (config === undefined) {
-    throw new Exit(1, `thinktwice: no configuration (looked for ${join(claudeDir(ctx), "thinktwice.json")} and ` +
-      `${join(ctx.project, ".claude", "thinktwice.json")}); try \`thinktwice init\``);
+    throw new Exit(1, `thinktwice: no configuration (looked for ${configFiles(ctx).join(", ")}); try \`thinktwice init\``);
   }
   return config;
 }
