@@ -16,6 +16,8 @@ export interface Rule {
   source: string;
   matchers: RegExp[];
   unless?: RegExp;
+  /** Keys of the rule's object that thinktwice does not know (a typo such as 'actoin'). */
+  unknown?: string[];
 }
 
 export interface Handler {

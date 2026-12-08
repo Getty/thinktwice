@@ -117,6 +117,35 @@ describe("rules", () => {
   });
 });
 
+describe("unknown rule keys (k19)", () => {
+  const typo = { id: "b1", pattern: "MARKB", why: "x", actoin: "block" };
+
+  test("rules marks the key like a bad action", async () => {
+    const r = await cli(["rules"], withRules([typo]));
+    expect(r.code).toBe(0);
+    expect(r.out.split("\n")).toContain("! [b1] unknown key 'actoin'");
+  });
+
+  test("selftest prints it in its own style (no '!') and exits 1", async () => {
+    const r = await cli(["selftest"], withRules([typo]));
+    expect(r.code).toBe(1);
+    expect(r.out.split("\n")).toContain("[b1] unknown key 'actoin'");
+  });
+
+  test("the rule still loads and its other fields apply", async () => {
+    const r = await cli(["check", "echo MARKB"], withRules([typo]));
+    expect(r.code).toBe(0);
+    expect(r.out).toStartWith("deny  (rules: b1");
+  });
+
+  test("every known key (and the old 'level') is no unknown key", async () => {
+    const ok = { id: "k1", level: "think", pattern: "P", commands: ["git push"], unless: "U", why: "x", check: "c", examples: { hit: ["P"], miss: ["Q"] } };
+    const full = { id: "k2", action: "ack", pattern: "P", why: "x" };
+    const r = await cli(["rules"], withRules([ok, full]));
+    expect(r.out).not.toContain("unknown key");
+  });
+});
+
 describe("selftest", () => {
   test("the starter rules in examples/ hold", async () => {
     const r = await cli(["selftest"], context(), { THINKTWICE_CONFIG: EXAMPLES });

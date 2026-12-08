@@ -12,6 +12,7 @@ import { join } from "path";
 var MIN_REASON = 15;
 var BUILTIN_ACTIONS = ["ack", "block", "ask"];
 var ID_RE = /^[A-Za-z0-9_.-]+$/;
+var RULE_KEYS = ["id", "action", "level", "pattern", "commands", "unless", "why", "check", "examples"];
 var ACK_LINE = /[ \t]*# ack:([A-Za-z0-9_,.-]+)[ \t]+([^ \t\r\n][^\r\n]*)(?:\r?\n|$)/y;
 var FILE = "[\\w./~@%+=,:-]+";
 var SAFE_HEREDOC = new RegExp(`^[ \\t]*(?:cat(?:[ \\t]+>>?[ \\t]*${FILE})?|tee(?:[ \\t]+-a)?(?:[ \\t]+${FILE})?)` + `[ \\t]+<<(-?)[ \\t]*(['"])([A-Za-z_][A-Za-z0-9_]*)\\2$`);
@@ -90,6 +91,9 @@ function compileRule(raw, source) {
     rule.action = action;
   if (typeof r.examples === "object" && r.examples !== null)
     rule.examples = r.examples;
+  const unknown = Object.keys(r).filter((k) => !RULE_KEYS.includes(k));
+  if (unknown.length > 0)
+    rule.unknown = unknown;
   return rule;
 }
 function matches(rule, text) {
@@ -422,6 +426,8 @@ function problems(config) {
     if (!BUILTIN_ACTIONS.includes(action) && config.handlers[action] === undefined) {
       out.push(`[${r.id}] action '${action}' is neither ack, block, ask nor a configured handler`);
     }
+    for (const k of r.unknown ?? [])
+      out.push(`[${r.id}] unknown key '${k}'`);
   }
   return out;
 }

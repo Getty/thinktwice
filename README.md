@@ -372,7 +372,9 @@ thinktwice help | --help | -h             this list (no or another word: the lis
 - `check` prints `allow`, `deny` or `ask`, the matching rules and the refusal text. It asks
   no handler unless `--assess` is given.
 - `rules` lists the files read, every rule with its action, the handlers, and lines starting
-  with `!` for what cannot work (an action that names no handler).
+  with `!` for what cannot work: an action that names no handler, and every key a rule does
+  not know, `_comment` and `$comment` included (`! [id] unknown key 'actoin'`, a typo; the
+  rule applies without it).
 - `selftest` runs every rule's `examples` and reports the problems `rules` marks with `!`; it
   exits 1 on either and names the rules without a `hit` example.
 - `init` copies `examples/thinktwice.json` into the project's `.claude/` or, with `--user`,

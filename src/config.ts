@@ -163,6 +163,7 @@ export function problems(config: Config): string[] {
     if (!BUILTIN_ACTIONS.includes(action) && config.handlers[action] === undefined) {
       out.push(`[${r.id}] action '${action}' is neither ack, block, ask nor a configured handler`);
     }
+    for (const k of r.unknown ?? []) out.push(`[${r.id}] unknown key '${k}'`);
   }
   return out;
 }

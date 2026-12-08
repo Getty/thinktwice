@@ -14,6 +14,8 @@ import type { Assess, Config, Context, Rule } from "./types.ts";
 export const MIN_REASON = 15;
 export const BUILTIN_ACTIONS: readonly string[] = ["ack", "block", "ask"];
 export const ID_RE = /^[A-Za-z0-9_.-]+$/;
+// `level` is the old name of `action`.
+const RULE_KEYS = ["id", "action", "level", "pattern", "commands", "unless", "why", "check", "examples"];
 
 // The reason starts with a non-blank; the line ends at LF, CRLF or the end, so a lone CR
 // (a line break to PowerShell) ends no ack line. `# ack:` is required: no empty match.
@@ -98,6 +100,9 @@ export function compileRule(raw: unknown, source: string): Rule {
   if (r.check) rule.check = r.check as string;
   if (action !== undefined) rule.action = action as string;
   if (typeof r.examples === "object" && r.examples !== null) rule.examples = r.examples as Rule["examples"];
+  // reported by `rules` and `selftest`, never an error: a configuration error turns every rule off
+  const unknown = Object.keys(r).filter((k) => !RULE_KEYS.includes(k));
+  if (unknown.length > 0) rule.unknown = unknown;
   return rule;
 }
 
