@@ -1,0 +1,21 @@
+---
+claimed_at: 2026-12-08T19:51:14Z
+claimed_by: thinktwice-worker
+class: standard
+completed: 2026-12-08T19:51:10Z
+created: 2026-12-08T19:48:46Z
+id: 35
+priority: medium
+started: 2026-12-08T19:49:01Z
+status: done
+tags:
+- docs
+title: 'README pass: verify every claim against code, tighten first screen'
+updated: 2026-12-08T19:51:14Z
+---
+
+Hub agent-developer README pass (maintainer 2026-12-08): check README.md against code and manifests (commands, options, paths, versions, install), fix wrong claims; first screen: what, for whom, one-step install, first use; relative links/anchors resolve; no personal data; keep language. One local commit, no push.
+
+2026-12-08 19:50 Done (README.md only): first screen names who it is for; Install leads with the checkout route that works today (clone + claude --plugin-dir), marketplace lines kept but marked as following the first release 0.11.0 (docs/handoff.md:83, Changes has only {{$NEXT}}); stale CI claims fixed: CI run 48143045108 (b290747) passed check on ubuntu/macos incl. hook line under sh and bash, and the windows job incl. the hook line under PS 5.1, PS 7, Git Bash; 'Not yet run' now says a session on macOS/Windows. Verified against src/cli.ts, src/config.ts, src/core.ts, src/handlers.ts, src/mcp.ts, hooks/hooks.json, package.json, examples/thinktwice.json: commands, options, defaults (timeout 20/max 100, cache 900, onError ack, reason 4000, ack reason 15, 32 KiB), env vars, file order, MCP lookup order all match. Links resolve (examples/thinktwice.json, LICENSE); no personal data. Check not run (README only, dist/ unaffected). Also found: docs/handoff.md:78-80 still says the windows job and hook-line step have not run.
+
+2026-12-08 19:51 Committed as 42ff2e5 (README.md only, local, not pushed)
