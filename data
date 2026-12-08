@@ -1,0 +1,30 @@
+---
+claimed_at: 2026-12-08T06:55:36Z
+claimed_by: thinktwice-worker
+class: standard
+completed: 2026-12-08T06:55:36Z
+created: 2026-12-08T06:06:09Z
+id: 22
+priority: medium
+started: 2026-12-08T06:07:31Z
+status: done
+tags:
+- examples
+- live
+title: 'examples: Lücken und Fehltreffer der Startregeln'
+updated: 2026-12-08T06:55:36Z
+---
+
+Live 2026-12-08 (k17), nur gegen den Hook: rm-root verpasst rm -rf -- /, rm -r -f /, rm --recursive --force /, rm -rf "/", "$HOME", ~/*, /var/*, /boot, /opt, /root, /usr/local, rm -rf /tmp/x /, ssh host "rm -rf /etc". git-discard verpasst git -C x / -c k=v vor reset --hard|clean|stash drop|branch -D, git clean -d -f / --force, git checkout . / -f, git restore -- . host-power verpasst ssh -p 22/-i key/-o X=y host reboot, /sbin/reboot. Fehltreffer: dd of=/dev/null|stdout|stderr (disk-wipe), sed dropdb.sql (db-drop). Ergebnis: Regeln angepasst, jeder Fall als hit/miss in examples, selftest grün.
+
+2026-12-08 06:07 Schritt: Regeln und examples anpassen (thinktwice-worker)
+
+examples/thinktwice.json: 35 Lücken und 4 Fehltreffer geschlossen, Fälle in examples hit/miss, selftest grün; Rest (sudo -u, git reset -q --hard, Variablen) als Grenze im Bericht.
+
+2026-12-08 06:24 Review: CHANGES_NEEDED. rm-root blockt neu rm -rf "$HOME"/.cache/x, '/var'/tmp/x, "/opt"/app/old, ~/"My Files" (optionales Quote + Lookahead). Quadratisch bei 100 KB: rm-root 2.4-3.7 s, git-discard 3.4 s (200 KB 50.7 s), disk-wipe 12.8 s (schon HEAD). Nits: git restore -s HEAD ., git clean -e foo -f verpasst; checkout -- ./src nicht mehr getroffen (gewollt, wie -- file). Nächster Schritt: Laufzeittest (test-writer), dann Fix (worker).
+
+Review-Runde 2: Nits/Änderungen umgesetzt; Check 504 pass 0 fail, dist/ neu gebaut (Linux x64).
+
+2026-12-08 06:50 Review 2: READY_WITH_NITS. Schnell bei 100 KB (0.06-0.16 s end-to-end), 1 MB worst case 403 ms. docker-prune (nicht auf der Karte) mitgenommen: lief schon auf HEAD bei 100 KB 'compose down ' >10 min, jetzt ~12 ms. Nits: Grenze im Test 250 -> 1000 ms, ungenutzter Import (test-writer). Alte Fehltreffer (git clean -fn, compose down; ls -v) bleiben.
+
+2026-12-08 06:55 Commit ae67ee2 (thinktwice-release-manager), Check nach dem Commit grün, Linux x64.
