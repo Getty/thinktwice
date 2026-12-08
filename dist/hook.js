@@ -1165,42 +1165,59 @@ function configFiles(ctx) {
     join(ctx.project, ".claude", "thinktwice.local.json")
   ];
 }
+function readConfigFile(path) {
+  const data = JSON.parse(readFileSync(path, "utf8"));
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new ConfigError("top level is not an object");
+  }
+  const d = data;
+  const file = { handlers: {}, rules: [] };
+  for (const [name, raw] of Object.entries(d.handlers ?? {})) {
+    file.handlers[name] = compileHandler(name, raw);
+  }
+  if (d.action !== undefined) {
+    if (typeof d.action !== "string" || !ID_RE.test(d.action)) {
+      throw new ConfigError(`unusable default action ${JSON.stringify(d.action)}`);
+    }
+    file.action = d.action;
+  }
+  if (d.rules !== undefined && !Array.isArray(d.rules))
+    throw new ConfigError("'rules' is a list");
+  const seen = new Set;
+  for (const raw of d.rules ?? []) {
+    const rule = compileRule(raw, path);
+    if (seen.has(rule.id))
+      throw new ConfigError(`rule id '${rule.id}' appears twice`);
+    seen.add(rule.id);
+    file.rules.push(rule);
+  }
+  return file;
+}
 function loadConfig(ctx) {
   const named = Boolean(ctx.env.THINKTWICE_CONFIG);
   const files = configFiles(ctx).filter((f) => named || existsSync(f));
   if (files.length === 0)
     return;
-  const config = { rules: [], handlers: {}, defaultAction: "ack", sources: [] };
+  const closed = ctx.env.THINKTWICE_ON_FAILURE === "closed";
+  const config = { rules: [], handlers: {}, defaultAction: "ack", sources: [], broken: [] };
   const rules = new Map;
   for (const path of files) {
+    let file;
     try {
-      const data = JSON.parse(readFileSync(path, "utf8"));
-      if (typeof data !== "object" || data === null || Array.isArray(data)) {
-        throw new ConfigError("top level is not an object");
-      }
-      const d = data;
-      for (const [name, raw] of Object.entries(d.handlers ?? {})) {
-        config.handlers[name] = compileHandler(name, raw);
-      }
-      if (d.action !== undefined) {
-        if (typeof d.action !== "string" || !ID_RE.test(d.action)) {
-          throw new ConfigError(`unusable default action ${JSON.stringify(d.action)}`);
-        }
-        config.defaultAction = d.action;
-      }
-      if (d.rules !== undefined && !Array.isArray(d.rules))
-        throw new ConfigError("'rules' is a list");
-      const seen = new Set;
-      for (const raw of d.rules ?? []) {
-        const rule = compileRule(raw, path);
-        if (seen.has(rule.id))
-          throw new ConfigError(`rule id '${rule.id}' appears twice`);
-        seen.add(rule.id);
-        rules.delete(rule.id);
-        rules.set(rule.id, rule);
-      }
+      file = readConfigFile(path);
     } catch (e) {
-      throw new ConfigError(`${path}: ${e.message}`);
+      const error = e.message;
+      if (closed)
+        throw new ConfigError(`${path}: ${error}`);
+      config.broken.push({ path, error });
+      continue;
+    }
+    Object.assign(config.handlers, file.handlers);
+    if (file.action !== undefined)
+      config.defaultAction = file.action;
+    for (const rule of file.rules) {
+      rules.delete(rule.id);
+      rules.set(rule.id, rule);
     }
     config.sources.push(path);
   }
@@ -1752,6 +1769,17 @@ function log(event, ctx, d, command) {
 `);
   } catch {}
 }
+function brokenNotice(broken) {
+  if (broken.length === 0)
+    return;
+  const files = broken.map((b) => `  ${b.path}: ${b.error}`).join(`
+`);
+  const one = broken.length === 1;
+  const which = one ? "a broken configuration file" : `${broken.length} broken configuration files`;
+  return `thinktwice skipped ${which}; none of ${one ? "its" : "their"} rules or handlers apply until ${one ? "it is" : "they are"} fixed:
+${files}
+` + `Fix the ${one ? "file" : "files"}; \`thinktwice rules\` shows the problem.`;
+}
 function makeHandler(assess2 = assess) {
   return async ({ invocation, env }) => {
     if (invocation.event.nativeName !== "PreToolUse" || invocation.tool?.name !== "Bash") {
@@ -1773,10 +1801,15 @@ function makeHandler(assess2 = assess) {
     const config = loadConfig(ctx);
     if (config === undefined)
       return { kind: "no-decision" };
+    const notice = brokenNotice(config.broken);
+    const told = (effect) => notice === undefined ? effect : [{ kind: "notify-user", text: notice }, effect];
+    const why = (reason) => notice === undefined ? reason : `${reason}
+
+${notice}`;
     const d = await evaluate(command, config, ctx, assess2);
     if (d.action === "deny") {
       log("denied", ctx, d, command);
-      return { kind: "tool-permission", decision: "deny", reason: d.reason };
+      return told({ kind: "tool-permission", decision: "deny", reason: why(d.reason) });
     }
     if (d.action === "ask") {
       log("asked", ctx, d, command);
@@ -1784,15 +1817,15 @@ function makeHandler(assess2 = assess) {
         const reason = d.reason + `
 
 This host cannot ask the user from a hook: the user runs the command themselves.`;
-        return { kind: "tool-permission", decision: "deny", reason };
+        return told({ kind: "tool-permission", decision: "deny", reason: why(reason) });
       }
-      return { kind: "tool-permission", decision: "ask", reason: d.reason };
+      return told({ kind: "tool-permission", decision: "ask", reason: why(d.reason) });
     }
     if (d.acked.length > 0)
       log("acked", ctx, d, command);
     else if (d.hits.length > 0)
       log("allowed", ctx, d, command);
-    return { kind: "no-decision" };
+    return notice === undefined ? { kind: "no-decision" } : { kind: "notify-user", text: notice };
   };
 }
 var handler = makeHandler();

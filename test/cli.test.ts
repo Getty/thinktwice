@@ -55,12 +55,54 @@ describe("thinktwice", () => {
     expect(r.err).toContain("try `thinktwice init`");
   });
 
-  test("a broken configuration", async () => {
+  test("a broken configuration is reported with path and cause, exit 1", async () => {
     const ctx = context();
     const path = writeConfig(ctx, { rules: [{ id: "x" }] });
-    const r = await cli(["selftest"], ctx);
+    for (const sub of ["selftest", "rules"]) {
+      const r = await cli([sub], ctx);
+      expect(r.code).toBe(1);
+      const lines = `${r.out}\n${r.err}`.split("\n").filter((l) => l.startsWith("!"));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain(path);
+      expect(lines[0]).toContain("needs a 'why'");
+    }
+  });
+
+  test("rules and selftest keep the valid files and report the broken one", async () => {
+    const ctx = context();
+    const user = writeConfig(ctx, { rules: [RULES[0]] }, "user");
+    const project = writeConfig(ctx, { rules: [RULES[1], { id: "x" }] });
+    const rules = await cli(["rules"], ctx);
+    expect(rules.code).toBe(1);
+    expect(rules.out).toContain(`# ${user}`);
+    expect(rules.out).not.toContain(`# ${project}`);
+    expect(rules.out).toContain("zfs-destroy");
+    expect(rules.out).not.toContain("reboot");
+    expect(`${rules.out}\n${rules.err}`.split("\n").filter((l) => l.startsWith("!") && l.includes(project))).toHaveLength(1);
+    const self = await cli(["selftest"], ctx);
+    expect(self.code).toBe(1);
+    expect(self.out).toContain("1 rules");
+    expect(`${self.out}\n${self.err}`.split("\n").filter((l) => l.startsWith("!") && l.includes(project))).toHaveLength(1);
+  });
+
+  test("a broken file with no valid one: rules still lists the problem, no rules", async () => {
+    const ctx = context();
+    const path = writeConfig(ctx, "{broken");
+    const r = await cli(["rules"], ctx);
     expect(r.code).toBe(1);
-    expect(r.err).toBe(`thinktwice: ${path}: rule 'x' needs a 'why'`);
+    expect(r.err).not.toContain("no configuration");
+    expect(`${r.out}\n${r.err}`).toContain(`! ${path}`);
+  });
+
+  test("check works with the valid rules", async () => {
+    const ctx = context();
+    writeConfig(ctx, { rules: [RULES[1]] }, "user");
+    const path = writeConfig(ctx, "{broken");
+    const r = await cli(["check", "reboot"], ctx);
+    expect(r.code).toBe(0);
+    expect(r.out).toStartWith("deny  (rules: reboot)");
+    // the broken file is named on stderr
+    expect(r.err).toContain(path);
   });
 });
 

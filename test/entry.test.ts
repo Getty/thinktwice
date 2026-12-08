@@ -67,12 +67,16 @@ describe.skipIf(process.platform === "win32")("dist/ through getty-bun.sh", () =
     expect(r.stderr).toBe('thinktwice: unknown host "hermes"\n');
   });
 
-  test("a broken configuration lets the command run, unless THINKTWICE_ON_FAILURE=closed", async () => {
+  test("a broken configuration lets the command run with a notice, unless THINKTWICE_ON_FAILURE=closed", async () => {
     const ctx = context();
     const path = writeConfig(ctx, "{broken");
     const open = await hook("claude-code", claude("ls"), { THINKTWICE_CONFIG: path });
-    expect([open.code, open.stdout]).toEqual([1, ""]);
-    expect(open.stderr).toContain("agent-bun-runtime: HANDLER_FAILED: ");
+    expect([open.code, open.stderr]).toEqual([0, ""]);
+    const notice = JSON.parse(open.stdout) as { systemMessage: string; hookSpecificOutput?: unknown };
+    expect(Object.keys(notice)).toEqual(["systemMessage"]);
+    expect(notice.systemMessage).toContain(path);
+    expect(notice.systemMessage).toMatch(/skipped/i);
+    expect(notice.systemMessage).toMatch(/fix/i);
     const closed = await hook("claude-code", claude("ls"), { THINKTWICE_CONFIG: path, THINKTWICE_ON_FAILURE: "closed" });
     expect([closed.code, closed.stdout]).toEqual([2, ""]);
     expect(closed.stderr).toContain(path);

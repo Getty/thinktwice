@@ -167,5 +167,16 @@ yet run with thinktwice), so `thinktwice` runs by name there; otherwise run
 
 ## The hook itself fails
 
-A `getty-bun: ` line (the runtime) or `agent-bun-runtime: ` line (the hook entry, often a
-broken `thinktwice.json` named in the message): [references/runtime.md](references/runtime.md).
+A `getty-bun: ` line (the runtime) or `agent-bun-runtime: ` line (the hook entry):
+[references/runtime.md](references/runtime.md).
+
+A broken configuration file does not fail the hook: it is skipped whole and the other
+files still apply. The user gets a notice on every Bash command; you see it only at the
+end of a refusal: a paragraph starting `thinktwice skipped`, one line per broken file with
+its path and cause. A command that runs tells you nothing (Claude Code 2.1.339 in `-p`,
+Linux x64: the notice went to the user only), and the reason of an `ask` in an
+interactive session goes to the user's permission prompt, not to you. The refusal stands
+as it is. Tell the user which file was skipped and why, since
+none of its rules guard until it is fixed; fix it (`thinktwice rules` shows the problem,
+`thinktwice selftest` checks the result) when the user asks or the file is part of your
+task. With `THINKTWICE_ON_FAILURE=closed` the hook fails instead: references/runtime.md.

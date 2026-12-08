@@ -51,6 +51,17 @@ export interface Config {
   sources: string[];
 }
 
+/** A configuration file that was skipped whole, and why. */
+export interface BrokenFile {
+  path: string;
+  error: string;
+}
+
+/** What `loadConfig` read: the valid files merged, and the files it skipped. */
+export interface LoadedConfig extends Config {
+  broken: BrokenFile[];
+}
+
 export interface Verdict {
   decision: "ack" | "deny" | "ask" | "allow";
   reason: string;

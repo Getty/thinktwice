@@ -53,6 +53,14 @@ async function hook(codec: HookCodec, input: unknown, env: Env, assess: Assess =
   return { code, stdout, json: stdout ? (JSON.parse(stdout) as { hookSpecificOutput: Record<string, string> }) : undefined, stderr: err.join("") };
 }
 
+type Output = { systemMessage?: string; hookSpecificOutput?: Record<string, string> };
+
+/** The hook's JSON answer; fails when there is none. */
+function notice(r: { stdout: string }): Output {
+  expect(r.stdout).not.toBe("");
+  return JSON.parse(r.stdout) as Output;
+}
+
 /** A project with the test rules; Claude Code names it in CLAUDE_PROJECT_DIR. */
 function project(raw: unknown[] = RULES, extra: Record<string, unknown> = {}): { ctx: Context; env: Env } {
   const ctx = context();
@@ -151,14 +159,90 @@ describe("Claude Code", () => {
     expect((await hook(claudeCode, claudeInput("reboot"), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project })).stdout).toBe("");
   });
 
-  test("a broken configuration fails the hook with the file named", async () => {
+  test("with THINKTWICE_ON_FAILURE=closed loadConfig throws, so the hook fails (exit 1 here, exit 2 in entry.test.ts) with the file named", async () => {
     const ctx = context();
     const path = writeConfig(ctx, "{broken");
-    const r = await hook(claudeCode, claudeInput("ls"), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project });
+    const r = await hook(claudeCode, claudeInput("ls"), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project, THINKTWICE_ON_FAILURE: "closed" });
     expect(r.code).toBe(1);
     expect(r.stdout).toBe("");
     expect(r.stderr).toStartWith("agent-bun-runtime: HANDLER_FAILED: ");
     expect(r.stderr).toContain(path);
+  });
+
+  test("a broken file lets the command run and tells the user: path, cause, skipped, how to fix", async () => {
+    const ctx = context();
+    const path = writeConfig(ctx, { rules: [{ id: "x" }] });
+    const r = await hook(claudeCode, claudeInput("ls"), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project });
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe("");
+    const out = notice(r);
+    expect(Object.keys(out)).toEqual(["systemMessage"]);
+    expect(out.systemMessage).toContain(path);
+    expect(out.systemMessage).toContain("needs a 'why'");
+    expect(out.systemMessage).toMatch(/skipped/i);
+    expect(out.systemMessage).toMatch(/fix/i);
+  });
+
+  test("the notice comes with every call, not once", async () => {
+    const ctx = context();
+    writeConfig(ctx, "{broken");
+    const env = { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project };
+    const first = await hook(claudeCode, claudeInput("ls"), env);
+    const second = await hook(claudeCode, claudeInput("pwd"), env);
+    expect(notice(first).systemMessage).toBeDefined();
+    expect(notice(second).systemMessage).toBe(notice(first).systemMessage);
+  });
+
+  test("a valid file of another source still stops; the reason names the broken file, the user is told as well", async () => {
+    const ctx = context();
+    writeConfig(ctx, { rules: [RULES[1]] }, "user");
+    const path = writeConfig(ctx, { rules: [{ id: "x" }] });
+    const r = await hook(claudeCode, claudeInput("reboot"), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project });
+    expect(r.code).toBe(0);
+    const out = notice(r);
+    expect(out.hookSpecificOutput!.permissionDecision).toBe("deny");
+    const reason = out.hookSpecificOutput!.permissionDecisionReason!;
+    expect(reason).toContain("[reboot] Interrupts services.");
+    expect(reason).toContain(path);
+    expect(reason).toContain("needs a 'why'");
+    expect(reason).toMatch(/skipped/i);
+    expect(reason).toMatch(/fix/i);
+    expect(out.systemMessage).toContain(path);
+  });
+
+  test("ask: the reason names the broken file too", async () => {
+    const ctx = context();
+    writeConfig(ctx, { rules: [{ ...RULES[1], action: "ask" }] }, "user");
+    const path = writeConfig(ctx, "{broken", "local");
+    const r = await hook(claudeCode, claudeInput("reboot"), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project });
+    const out = notice(r);
+    expect(out.hookSpecificOutput!.permissionDecision).toBe("ask");
+    expect(out.hookSpecificOutput!.permissionDecisionReason).toContain(path);
+    expect(out.systemMessage).toContain(path);
+  });
+
+  test("an acknowledged command runs with the notice only", async () => {
+    const ctx = context();
+    writeConfig(ctx, { rules: [RULES[0]] }, "user");
+    const path = writeConfig(ctx, "{broken");
+    const command = "# ack:zfs-destroy the user approved deleting tank/old\nzfs destroy tank/old";
+    const out = notice(await hook(claudeCode, claudeInput(command), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project }));
+    expect(Object.keys(out)).toEqual(["systemMessage"]);
+    expect(out.systemMessage).toContain(path);
+  });
+
+  test("rules of the broken file do not apply, not even its valid ones", async () => {
+    const ctx = context();
+    const path = writeConfig(ctx, { rules: [RULES[1], { id: "x" }] });
+    const out = notice(await hook(claudeCode, claudeInput("reboot"), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project }));
+    expect(Object.keys(out)).toEqual(["systemMessage"]);
+    expect(out.systemMessage).toContain(path);
+  });
+
+  test("a valid configuration adds no notice to a stop", async () => {
+    const { env } = project();
+    const out = notice(await hook(claudeCode, claudeInput("reboot"), env));
+    expect(out.systemMessage).toBeUndefined();
   });
 });
 
@@ -186,6 +270,31 @@ describe("Codex", () => {
     expect(r.json!.hookSpecificOutput.permissionDecisionReason).toContain("needs the user's confirmation");
     expect(r.json!.hookSpecificOutput.permissionDecisionReason).toContain("cannot ask the user from a hook");
     expect(logEntries(ctx)).toMatchObject([{ event: "asked" }]);
+  });
+
+  test("a broken file: the command runs with a notice for the user", async () => {
+    const ctx = context();
+    const path = writeConfig(ctx, { rules: [{ id: "x" }] });
+    const r = await hook(codex, codexInput("ls", ctx.project), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project });
+    expect(r.code).toBe(0);
+    const out = notice(r);
+    expect(Object.keys(out)).toEqual(["systemMessage"]);
+    expect(out.systemMessage).toContain(path);
+    expect(out.systemMessage).toContain("needs a 'why'");
+    expect(out.systemMessage).toMatch(/skipped/i);
+    expect(out.systemMessage).toMatch(/fix/i);
+  });
+
+  test("a valid file still stops; the reason names the broken file", async () => {
+    const ctx = context();
+    writeConfig(ctx, { rules: [RULES[1]] }, "user");
+    const path = writeConfig(ctx, "{broken");
+    const r = await hook(codex, codexInput("reboot", ctx.project), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project });
+    const out = notice(r);
+    expect(out.hookSpecificOutput!.permissionDecision).toBe("deny");
+    expect(out.hookSpecificOutput!.permissionDecisionReason).toContain("[reboot]");
+    expect(out.hookSpecificOutput!.permissionDecisionReason).toContain(path);
+    expect(out.systemMessage).toContain(path);
   });
 
   test("other tools are left alone", async () => {

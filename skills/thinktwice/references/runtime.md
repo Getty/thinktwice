@@ -13,11 +13,17 @@ until it is fixed, and do not use that window for a command a rule would stop.
 
 ## 1. Which line
 
-- `agent-bun-runtime: HANDLER_FAILED: <file>: …`: the configuration is broken (bad JSON,
-  a bad regex, a rule without `why` or `id`, a handler without `url` or `tool`). Run
-  `thinktwice rules` for the same message, fix the file it names, then
-  `thinktwice selftest`. With `THINKTWICE_ON_FAILURE=closed` the hook exits 2 instead and
-  every Bash command is refused until the file is fixed: fix it with the file tools.
+- `agent-bun-runtime: HANDLER_FAILED: <file>: …` with `THINKTWICE_ON_FAILURE=closed`:
+  the configuration is broken (bad JSON, a bad regex, a rule without `why` or `id`, a
+  handler without `url` or `tool`). The hook exits 2 and every Bash command is refused
+  until the file is fixed: fix it with the file tools, then run `thinktwice rules` and
+  `thinktwice selftest` (both exit 1 and name the file while it is broken). Without
+  `closed` a broken file does not fail the hook: it is skipped, the other files apply,
+  and the user gets a notice naming it on every Bash command; the agent sees it only at
+  the end of a refusal (SKILL.md, "The hook itself fails"). On Claude Code 2.1.339 in
+  `-p` with `stream-json`, Linux x64, the notice was an event `type: "system"`,
+  `subtype: "informational"`, each line of `content` prefixed with
+  `PreToolUse:Bash says: `; not yet seen in an interactive session.
 - `getty-bun: …`: the starter, before thinktwice ran. Go on with 2.
 - No line, and no command is ever stopped: go to 5.
 

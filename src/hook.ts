@@ -1,8 +1,9 @@
 // Hook entry: `getty-bun.sh run dist/hook.js <host>`, host being claude-code or codex.
 //
 // Serves PreToolUse only, so THINKTWICE_ON_FAILURE=closed may turn a failing
-// hook (a broken configuration, say) into a refused command. The default lets
-// the command run and shows the error: one bad file must not take the shell away.
+// hook (a broken configuration, say) into a refused command. By default a broken
+// configuration file is skipped and reported, the valid files still apply, and a
+// failing hook lets the command run: one bad file must not take the shell away.
 
 import { type HookCodec, main } from "@getty/agent-bun-runtime";
 import { claudeCode } from "@getty/agent-bun-runtime/claude-code";

@@ -93,19 +93,94 @@ describe("loadConfig", () => {
     expect(cfg.sources).toEqual([path]);
   });
 
-  test("a broken local file throws a ConfigError naming its path", () => {
+  test("a valid configuration has nothing broken", () => {
     const ctx = context();
     writeConfig(ctx, { rules: [RULES[0]] });
+    expect(loadConfig(ctx)!.broken).toEqual([]);
+  });
+
+  test("a broken local file is skipped and reported; the valid files still count", () => {
+    const ctx = context();
+    const user = writeConfig(ctx, { rules: [RULES[0]] }, "user");
+    const project = writeConfig(ctx, { rules: [RULES[1]] });
     const local = writeConfig(ctx, "{broken", "local");
-    expect(() => loadConfig(ctx)).toThrow(local);
-    expect(() => loadConfig(ctx)).toThrow(ConfigError);
+    const cfg = loadConfig(ctx)!;
+    expect(cfg.rules.map((r) => r.id)).toEqual(["zfs-destroy", "reboot"]);
+    expect(cfg.sources).toEqual([user, project]);
+    expect(cfg.broken).toHaveLength(1);
+    expect(cfg.broken[0]!.path).toBe(local);
+    expect(cfg.broken[0]!.error.length).toBeGreaterThan(0);
+  });
+
+  test("a broken file is skipped whole: no rule, handler or action of it, not even the valid ones", () => {
+    const ctx = context();
+    const user = writeConfig(ctx, { action: "block", handlers: { keep: { type: "http", url: "https://user.example/k" } }, rules: [RULES[0]] }, "user");
+    const project = writeConfig(ctx, {
+      action: "damage",
+      handlers: { damage: { type: "http", url: "https://project.example/a" } },
+      // the first rule is fine, the second has no 'why'
+      rules: [RULES[1], { id: "x" }],
+    });
+    const cfg = loadConfig(ctx)!;
+    expect(cfg.rules.map((r) => r.id)).toEqual(["zfs-destroy"]);
+    expect(Object.keys(cfg.handlers)).toEqual(["keep"]);
+    expect(cfg.defaultAction).toBe("block");
+    expect(cfg.sources).toEqual([user]);
+    expect(cfg.broken).toEqual([{ path: project, error: expect.stringContaining("needs a 'why'") }]);
+  });
+
+  test("a broken file does not replace a rule of the same name from a valid file", () => {
+    const ctx = context();
+    writeConfig(ctx, { rules: [{ ...RULES[1], why: "from the user" }] }, "user");
+    writeConfig(ctx, { rules: [{ ...RULES[1], why: "from the project" }, { id: "x" }] });
+    const cfg = loadConfig(ctx)!;
+    expect(cfg.rules.map((r) => [r.id, r.why])).toEqual([["reboot", "from the user"]]);
+  });
+
+  test("every broken file is reported, in reading order", () => {
+    const ctx = context();
+    const user = writeConfig(ctx, "[]", "user");
+    const project = writeConfig(ctx, "{broken");
+    const local = writeConfig(ctx, { rules: [{ id: "x" }] }, "local");
+    const cfg = loadConfig(ctx)!;
+    expect(cfg.broken.map((b) => b.path)).toEqual([user, project, local]);
+  });
+
+  test("only broken files: a configuration without rules, not undefined", () => {
+    const ctx = context();
+    const path = writeConfig(ctx, "{broken");
+    const cfg = loadConfig(ctx);
+    expect(cfg).toBeDefined();
+    expect(cfg!.rules).toEqual([]);
+    expect(cfg!.sources).toEqual([]);
+    expect(cfg!.broken.map((b) => b.path)).toEqual([path]);
+  });
+
+  test("THINKTWICE_CONFIG naming a broken file: reported, no rules", () => {
+    const ctx = context();
+    const path = writeConfig(ctx, { rules: [{ id: "x" }] }, "user");
+    writeConfig(ctx, { rules: [RULES[1]] });
+    const cfg = loadConfig({ ...ctx, env: { ...ctx.env, THINKTWICE_CONFIG: path } })!;
+    expect(cfg.rules).toEqual([]);
+    expect(cfg.sources).toEqual([]);
+    expect(cfg.broken).toEqual([{ path, error: expect.stringContaining("needs a 'why'") }]);
+  });
+
+  test("THINKTWICE_ON_FAILURE=closed: a broken file throws a ConfigError naming path and cause", () => {
+    const ctx = context();
+    writeConfig(ctx, { rules: [RULES[0]] });
+    const local = writeConfig(ctx, { rules: [{ id: "x" }] }, "local");
+    const closed = { ...ctx, env: { ...ctx.env, THINKTWICE_ON_FAILURE: "closed" } };
+    expect(() => loadConfig(closed)).toThrow(ConfigError);
+    expect(() => loadConfig(closed)).toThrow(`${local}: rule 'x' needs a 'why'`);
   });
 
   test.each([
-    ["{broken", "thinktwice.json"],
+    ["{broken", "JSON"],
     [[], "top level"],
     [{ rules: [RULES[0], RULES[0]] }, "appears twice"],
     [{ rules: {} }, "'rules' is a list"],
+    [{ rules: [{ id: "x", pattern: "(", why: "w" }] }, "bad regex"],
     [{ handlers: { ack: { type: "http", url: "https://x.example" } } }, "reserved"],
     [{ handlers: { h: { type: "http", url: "http://x.example" } } }, "loopback"],
     [{ handlers: { h: { type: "mcp", tool: "t" } } }, "exactly one of"],
@@ -113,10 +188,17 @@ describe("loadConfig", () => {
     [{ handlers: { h: { type: "ftp" } } }, "type must be"],
     [{ handlers: { h: { type: "http", url: "https://x.example", onError: "shrug" } } }, "onError"],
     [{ handlers: { h: { type: "http", url: "https://x.example", timeout: "5" } } }, "seconds"],
-  ])("rejects %j", (data, message) => {
+  ])("a file with %j is reported as broken, not thrown", (data, message) => {
     const ctx = context();
-    writeConfig(ctx, data);
-    expect(() => loadConfig(ctx)).toThrow(message as string);
+    const path = writeConfig(ctx, data);
+    const cfg = loadConfig(ctx)!;
+    expect(cfg.rules).toEqual([]);
+    expect(cfg.broken).toHaveLength(1);
+    expect(cfg.broken[0]!.path).toBe(path);
+    expect(cfg.broken[0]!.error).toContain(message as string);
+    expect(cfg.broken[0]!.error.length).toBeGreaterThan(0);
+    // closed keeps the old behavior
+    expect(() => loadConfig({ ...ctx, env: { ...ctx.env, THINKTWICE_ON_FAILURE: "closed" } })).toThrow(path);
   });
 
   test("a rule whose action is no handler is a problem", () => {

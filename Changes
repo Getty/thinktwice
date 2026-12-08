@@ -10,6 +10,12 @@ Revision history for thinktwice
     line quotes them. A request for a result ("fix it", "refresh it") or a
     file that names the command approves nothing; without such words the
     agent tells the user what it would run and asks.
+  - A broken configuration file no longer turns off every rule: it is
+    skipped whole, the other files still apply, and the user is told on
+    every Bash command (file, cause, how to fix it); a refusal names it to
+    the agent too. `thinktwice rules` and `thinktwice selftest` list it on a
+    `!` line and exit 1. THINKTWICE_ON_FAILURE=closed still fails the hook
+    on a broken file.
   - `thinktwice rules` and `thinktwice selftest` report every key a rule does
     not know (a typo such as `actoin`); the rule still applies without it.
   - `thinktwice log` shows each command by its first line after the `# ack:`

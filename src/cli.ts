@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { ConfigError, claudeDir, configFiles, homeOf, loadConfig, logPath, problems } from "./config.ts";
 import { evaluate, selftest, stripAcks } from "./core.ts";
 import { assess } from "./handlers.ts";
-import type { Assess, Config, Context, Env } from "./types.ts";
+import type { Assess, Context, Env, LoadedConfig } from "./types.ts";
 import { VERSION } from "./version.ts";
 
 const USAGE = `thinktwice: a pause before risky shell commands
@@ -42,12 +42,17 @@ function context(io: Io): Context {
   };
 }
 
-function load(ctx: Context): Config {
+function load(ctx: Context): LoadedConfig {
   const config = loadConfig(ctx);
   if (config === undefined) {
     throw new Exit(1, `thinktwice: no configuration (looked for ${configFiles(ctx).join(", ")}); try \`thinktwice init\``);
   }
   return config;
+}
+
+/** One `!` line per skipped file, as `problems` are shown. */
+function brokenLines(config: LoadedConfig): string[] {
+  return config.broken.map((b) => `! ${b.path}: ${b.error} (file skipped, none of its rules apply)`);
 }
 
 const dry: Assess = async () => ({
@@ -60,7 +65,9 @@ async function check(args: string[], io: Io): Promise<number> {
   const rest = args.filter((a) => a !== "--assess");
   if (rest.length !== 1) throw new Exit(2, "usage: thinktwice check [--assess] '<command>'");
   const ctx = context(io);
-  const d = await evaluate(rest[0]!, load(ctx), ctx, live ? assess : dry);
+  const config = load(ctx);
+  for (const line of brokenLines(config)) io.err(line);
+  const d = await evaluate(rest[0]!, config, ctx, live ? assess : dry);
   const ids = d.hits.map((r) => r.id).join(", ") || "none";
   io.out(`${d.action}  (rules: ${ids}${d.acked.length > 0 ? `; acknowledged: ${d.acked.join(", ")}` : ""})`);
   if (d.reason) io.out("\n" + d.reason);
@@ -79,16 +86,20 @@ function rules(io: Io): number {
     io.out(`# handler ${name}: ${h.type} ${h.url ?? h.server ?? command ?? ""}${h.type === "mcp" ? ` tool ${h.tool}` : ""}`);
   }
   for (const p of problems(config)) io.out(`! ${p}`);
-  return 0;
+  for (const line of brokenLines(config)) io.out(line);
+  return config.broken.length > 0 ? 1 : 0;
 }
 
 function test(io: Io): number {
   const config = load(context(io));
   const errors = [...selftest(config.rules), ...problems(config)];
-  io.out(errors.join("\n") || `thinktwice: ${config.rules.length} rules, all examples hold`);
+  const k = config.broken.length;
+  const skipped = k === 0 ? "" : `; ${k} broken file${k === 1 ? "" : "s"} skipped, none of ${k === 1 ? "its" : "their"} rules checked`;
+  io.out(errors.join("\n") || `thinktwice: ${config.rules.length} rules, all examples hold${skipped}`);
   const without = config.rules.filter((r) => !r.examples?.hit?.length).map((r) => r.id);
   if (without.length > 0) io.out(`no 'hit' example: ${without.join(", ")}`);
-  return errors.length > 0 ? 1 : 0;
+  for (const line of brokenLines(config)) io.out(line);
+  return errors.length > 0 || config.broken.length > 0 ? 1 : 0;
 }
 
 function init(args: string[], io: Io): number {

@@ -377,42 +377,59 @@ function configFiles(ctx) {
     join(ctx.project, ".claude", "thinktwice.local.json")
   ];
 }
+function readConfigFile(path) {
+  const data = JSON.parse(readFileSync(path, "utf8"));
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new ConfigError("top level is not an object");
+  }
+  const d = data;
+  const file = { handlers: {}, rules: [] };
+  for (const [name, raw] of Object.entries(d.handlers ?? {})) {
+    file.handlers[name] = compileHandler(name, raw);
+  }
+  if (d.action !== undefined) {
+    if (typeof d.action !== "string" || !ID_RE.test(d.action)) {
+      throw new ConfigError(`unusable default action ${JSON.stringify(d.action)}`);
+    }
+    file.action = d.action;
+  }
+  if (d.rules !== undefined && !Array.isArray(d.rules))
+    throw new ConfigError("'rules' is a list");
+  const seen = new Set;
+  for (const raw of d.rules ?? []) {
+    const rule = compileRule(raw, path);
+    if (seen.has(rule.id))
+      throw new ConfigError(`rule id '${rule.id}' appears twice`);
+    seen.add(rule.id);
+    file.rules.push(rule);
+  }
+  return file;
+}
 function loadConfig(ctx) {
   const named = Boolean(ctx.env.THINKTWICE_CONFIG);
   const files = configFiles(ctx).filter((f) => named || existsSync(f));
   if (files.length === 0)
     return;
-  const config = { rules: [], handlers: {}, defaultAction: "ack", sources: [] };
+  const closed = ctx.env.THINKTWICE_ON_FAILURE === "closed";
+  const config = { rules: [], handlers: {}, defaultAction: "ack", sources: [], broken: [] };
   const rules = new Map;
   for (const path of files) {
+    let file;
     try {
-      const data = JSON.parse(readFileSync(path, "utf8"));
-      if (typeof data !== "object" || data === null || Array.isArray(data)) {
-        throw new ConfigError("top level is not an object");
-      }
-      const d = data;
-      for (const [name, raw] of Object.entries(d.handlers ?? {})) {
-        config.handlers[name] = compileHandler(name, raw);
-      }
-      if (d.action !== undefined) {
-        if (typeof d.action !== "string" || !ID_RE.test(d.action)) {
-          throw new ConfigError(`unusable default action ${JSON.stringify(d.action)}`);
-        }
-        config.defaultAction = d.action;
-      }
-      if (d.rules !== undefined && !Array.isArray(d.rules))
-        throw new ConfigError("'rules' is a list");
-      const seen = new Set;
-      for (const raw of d.rules ?? []) {
-        const rule = compileRule(raw, path);
-        if (seen.has(rule.id))
-          throw new ConfigError(`rule id '${rule.id}' appears twice`);
-        seen.add(rule.id);
-        rules.delete(rule.id);
-        rules.set(rule.id, rule);
-      }
+      file = readConfigFile(path);
     } catch (e) {
-      throw new ConfigError(`${path}: ${e.message}`);
+      const error = e.message;
+      if (closed)
+        throw new ConfigError(`${path}: ${error}`);
+      config.broken.push({ path, error });
+      continue;
+    }
+    Object.assign(config.handlers, file.handlers);
+    if (file.action !== undefined)
+      config.defaultAction = file.action;
+    for (const rule of file.rules) {
+      rules.delete(rule.id);
+      rules.set(rule.id, rule);
     }
     config.sources.push(path);
   }
@@ -1004,6 +1021,9 @@ function load(ctx) {
   }
   return config;
 }
+function brokenLines(config) {
+  return config.broken.map((b) => `! ${b.path}: ${b.error} (file skipped, none of its rules apply)`);
+}
 var dry = async () => ({
   decision: "ack",
   reason: "not asked; `thinktwice check --assess` calls the handler."
@@ -1014,7 +1034,10 @@ async function check(args, io) {
   if (rest.length !== 1)
     throw new Exit(2, "usage: thinktwice check [--assess] '<command>'");
   const ctx = context(io);
-  const d = await evaluate(rest[0], load(ctx), ctx, live ? assess : dry);
+  const config = load(ctx);
+  for (const line of brokenLines(config))
+    io.err(line);
+  const d = await evaluate(rest[0], config, ctx, live ? assess : dry);
   const ids = d.hits.map((r) => r.id).join(", ") || "none";
   io.out(`${d.action}  (rules: ${ids}${d.acked.length > 0 ? `; acknowledged: ${d.acked.join(", ")}` : ""})`);
   if (d.reason)
@@ -1036,17 +1059,23 @@ function rules(io) {
   }
   for (const p of problems(config))
     io.out(`! ${p}`);
-  return 0;
+  for (const line of brokenLines(config))
+    io.out(line);
+  return config.broken.length > 0 ? 1 : 0;
 }
 function test(io) {
   const config = load(context(io));
   const errors = [...selftest(config.rules), ...problems(config)];
+  const k = config.broken.length;
+  const skipped = k === 0 ? "" : `; ${k} broken file${k === 1 ? "" : "s"} skipped, none of ${k === 1 ? "its" : "their"} rules checked`;
   io.out(errors.join(`
-`) || `thinktwice: ${config.rules.length} rules, all examples hold`);
+`) || `thinktwice: ${config.rules.length} rules, all examples hold${skipped}`);
   const without = config.rules.filter((r) => !r.examples?.hit?.length).map((r) => r.id);
   if (without.length > 0)
     io.out(`no 'hit' example: ${without.join(", ")}`);
-  return errors.length > 0 ? 1 : 0;
+  for (const line of brokenLines(config))
+    io.out(line);
+  return errors.length > 0 || config.broken.length > 0 ? 1 : 0;
 }
 function init(args, io) {
   const ctx = context(io);

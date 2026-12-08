@@ -114,12 +114,13 @@ In the same runs, misplaced acks (at the end of the command, on its second line,
 without the blank, after `cd x &&`, inside a heredoc, a reason too short) were refused,
 and every agent sent the command again with a leading ack in the next turn. The project
 file applied, and so did a rule in `.local.json` replacing the project's rule of the same
-`id`; the user file applied with the hook run directly. With a broken file and the default
-`THINKTWICE_ON_FAILURE` the command ran and the agent saw nothing; the error was only in
-the `hook_response` event. An MCP handler (streamable HTTP) gave its verdict in a live
-session. With Bun installed, the hook run directly through the starter took about
-160–260 ms per command, inside a session about 270 ms (median); the first start with the
-Bun download about 6–8 s.
+`id`; the user file applied with the hook run directly. A broken file then failed the
+whole hook: with the default `THINKTWICE_ON_FAILURE` the command ran, every rule of every
+file was off and the agent saw nothing; the error was only in the `hook_response` event.
+Since then a broken file is skipped and reported; how that ran live: "Configuration". An
+MCP handler (streamable HTTP) gave its verdict in a live session. With Bun installed, the
+hook run directly through the starter took about 160–260 ms per command, inside a session
+about 270 ms (median); the first start with the Bun download about 6–8 s.
 
 Not yet run: macOS, Windows, Codex, an interactive session (for every action, not only the
 permission prompt of an `ask` rule), the permission modes `auto` and `dontAsk`, the plugin
@@ -146,11 +147,28 @@ The local file holds rules for one project that are not committed: add
 `.claude/thinktwice.local.json` to the project's `.gitignore` yourself; thinktwice writes
 nothing there, and `thinktwice init` writes the project or the user file, not this one.
 
-A broken file (bad JSON, a bad regex, a rule without `why`) stops the hook with the file
-named and exit 1, after which the command runs (see `THINKTWICE_ON_FAILURE`). In a headless
-session the agent saw nothing of it and the error was only in the `hook_response` event;
-for an interactive session Claude Code documents a `hook error` notice (not yet run with
-thinktwice). Run `thinktwice selftest` after every edit.
+A broken file (bad JSON, a bad regex, a rule without `why`) is skipped whole: none of its
+rules, handlers or its `action` apply, not even the valid ones, and a rule of an earlier
+file keeps the `id` the broken file would have replaced. The other files still apply. On
+every Bash command the hook tells the user which file was skipped and why, with the way
+out (fix the file; `thinktwice rules` shows the problem), as a `systemMessage`, which the
+hosts show to the user, not to the agent. The agent learns of the broken file only from a
+refusal, whose reason ends with the same notice: a `deny`, on Codex also an `ask` (Codex
+cannot ask, so thinktwice denies), and in a headless session an `ask` that is refused. In
+an interactive Claude Code session the reason of an `ask` goes to the user's permission
+prompt instead. A command that is let through tells the agent nothing, since the runtime's
+SDK has no way yet to add context on `PreToolUse`.
+
+Run live on Claude Code 2.1.339 with Sonnet 5.5, `-p` with `stream-json`, Linux x64: the
+notice arrived as an event `type: "system"`, `subtype: "informational"`, its text in
+`content`, every line prefixed with `PreToolUse:Bash says: `; the agent did not see it ("I
+saw no warnings"). A command stopped by a `block` rule of a valid file was still stopped,
+and the agent named the broken file from the refusal text and left it alone. Not yet seen
+in an interactive session; not yet run on Codex, macOS or Windows.
+
+`thinktwice rules` and `selftest` list each skipped file on a `!` line and exit 1. With
+`THINKTWICE_ON_FAILURE=closed` a broken file instead fails the hook and every Bash command
+is refused (see "Environment"). Run `thinktwice selftest` after every edit.
 
 Both project files, the local one included, are as trusted as the project's
 `.claude/settings.json`: a handler in either sends commands to a URL or starts a program.
@@ -402,11 +420,12 @@ thinktwice help | --help | -h             this list (no or another word: the lis
 ```
 
 - `check` prints `allow`, `deny` or `ask`, the matching rules and the refusal text. It asks
-  no handler unless `--assess` is given.
+  no handler unless `--assess` is given. It works with the valid files and names each
+  skipped broken file on stderr.
 - `rules` lists the files read, every rule with its action, the handlers, and lines starting
-  with `!` for what cannot work: an action that names no handler, and every key a rule does
+  with `!` for what cannot work: an action that names no handler, every key a rule does
   not know, `_comment` and `$comment` included (`! [id] unknown key 'actoin'`, a typo; the
-  rule applies without it).
+  rule applies without it), and each broken file that was skipped, with its cause (exit 1).
 - `selftest` runs every rule's `examples` and reports the problems `rules` marks with `!`; it
   exits 1 on either and names the rules without a `hit` example.
 - `init` copies `examples/thinktwice.json` into the project's `.claude/` or, with `--user`,
@@ -420,7 +439,7 @@ thinktwice help | --help | -h             this list (no or another word: the lis
 
 | Variable | |
 |---|---|
-| `THINKTWICE_ON_FAILURE` | `closed`: a hook that fails (a broken configuration, say) refuses the command. Default: the command runs; in a headless session the agent saw nothing and the error was only in the `hook_response` event; for an interactive session Claude Code documents a `hook error` notice (not yet run with thinktwice). It does not cover a runtime that is not installed yet (above) |
+| `THINKTWICE_ON_FAILURE` | `closed`: a hook that fails refuses the command, and a broken configuration file fails the hook (its path and cause on stderr) instead of being skipped. Default: a broken file is skipped and reported, the other files apply (see "Configuration"); a hook that fails otherwise lets the command run, and in a headless session the agent saw nothing of it, the error only in the `hook_response` event; for an interactive session Claude Code documents a `hook error` notice (not yet run with thinktwice). It does not cover a runtime that is not installed yet (above) |
 | `THINKTWICE_CONFIG` | one configuration file instead of the user's, the project's and the local one |
 | `THINKTWICE_MCP_FILES` | the files MCP server names are looked up in, separated like `PATH` |
 | `THINKTWICE_STATE` | the state directory (log, handler cache); default on Windows `%LOCALAPPDATA%\thinktwice`, else `$XDG_STATE_HOME/thinktwice`, else `~/.local/state/thinktwice` |

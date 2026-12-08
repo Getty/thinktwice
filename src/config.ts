@@ -6,14 +6,15 @@
 //
 // All three are read in this order; a rule or handler of a later file replaces
 // the one of the same name from an earlier file. THINKTWICE_CONFIG names one
-// file to read instead of all three.
+// file to read instead of all three. A broken file is skipped whole and reported;
+// the valid ones still count.
 
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { BUILTIN_ACTIONS, ID_RE, compileRule } from "./core.ts";
-import type { Config, Context, Env, Handler, Rule } from "./types.ts";
+import type { Config, Context, Env, Handler, LoadedConfig, Rule } from "./types.ts";
 
 export const MAX_TIMEOUT = 100;
 const ON_ERROR = ["ack", "block", "allow"];
@@ -114,40 +115,67 @@ export function configFiles(ctx: Pick<Context, "env" | "home" | "project">): str
   ];
 }
 
-/** The merged configuration, or undefined when no file exists. */
-export function loadConfig(ctx: Pick<Context, "env" | "home" | "project">): Config | undefined {
+interface FileConfig {
+  handlers: Record<string, Handler>;
+  action?: string;
+  rules: Rule[];
+}
+
+/** One file, read and checked whole; throws on the first problem. */
+function readConfigFile(path: string): FileConfig {
+  const data: unknown = JSON.parse(readFileSync(path, "utf8"));
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new ConfigError("top level is not an object");
+  }
+  const d = data as Record<string, unknown>;
+  const file: FileConfig = { handlers: {}, rules: [] };
+  for (const [name, raw] of Object.entries((d.handlers ?? {}) as Record<string, unknown>)) {
+    file.handlers[name] = compileHandler(name, raw);
+  }
+  if (d.action !== undefined) {
+    if (typeof d.action !== "string" || !ID_RE.test(d.action)) {
+      throw new ConfigError(`unusable default action ${JSON.stringify(d.action)}`);
+    }
+    file.action = d.action;
+  }
+  if (d.rules !== undefined && !Array.isArray(d.rules)) throw new ConfigError("'rules' is a list");
+  const seen = new Set<string>();
+  for (const raw of (d.rules ?? []) as unknown[]) {
+    const rule = compileRule(raw, path);
+    if (seen.has(rule.id)) throw new ConfigError(`rule id '${rule.id}' appears twice`);
+    seen.add(rule.id);
+    file.rules.push(rule);
+  }
+  return file;
+}
+
+/**
+ * The merged configuration, or undefined when no file exists. A file that cannot be
+ * read or checked is skipped whole and listed in `broken`; the others still count.
+ * With THINKTWICE_ON_FAILURE=closed a broken file throws instead.
+ */
+export function loadConfig(ctx: Pick<Context, "env" | "home" | "project">): LoadedConfig | undefined {
   const named = Boolean(ctx.env.THINKTWICE_CONFIG);
   const files = configFiles(ctx).filter((f) => named || existsSync(f));
   if (files.length === 0) return undefined;
-  const config: Config = { rules: [], handlers: {}, defaultAction: "ack", sources: [] };
+  const closed = ctx.env.THINKTWICE_ON_FAILURE === "closed";
+  const config: LoadedConfig = { rules: [], handlers: {}, defaultAction: "ack", sources: [], broken: [] };
   const rules = new Map<string, Rule>();
   for (const path of files) {
+    let file: FileConfig;
     try {
-      const data: unknown = JSON.parse(readFileSync(path, "utf8"));
-      if (typeof data !== "object" || data === null || Array.isArray(data)) {
-        throw new ConfigError("top level is not an object");
-      }
-      const d = data as Record<string, unknown>;
-      for (const [name, raw] of Object.entries((d.handlers ?? {}) as Record<string, unknown>)) {
-        config.handlers[name] = compileHandler(name, raw);
-      }
-      if (d.action !== undefined) {
-        if (typeof d.action !== "string" || !ID_RE.test(d.action)) {
-          throw new ConfigError(`unusable default action ${JSON.stringify(d.action)}`);
-        }
-        config.defaultAction = d.action;
-      }
-      if (d.rules !== undefined && !Array.isArray(d.rules)) throw new ConfigError("'rules' is a list");
-      const seen = new Set<string>();
-      for (const raw of (d.rules ?? []) as unknown[]) {
-        const rule = compileRule(raw, path);
-        if (seen.has(rule.id)) throw new ConfigError(`rule id '${rule.id}' appears twice`);
-        seen.add(rule.id);
-        rules.delete(rule.id);
-        rules.set(rule.id, rule);
-      }
+      file = readConfigFile(path);
     } catch (e) {
-      throw new ConfigError(`${path}: ${(e as Error).message}`);
+      const error = (e as Error).message;
+      if (closed) throw new ConfigError(`${path}: ${error}`);
+      config.broken.push({ path, error });
+      continue;
+    }
+    Object.assign(config.handlers, file.handlers);
+    if (file.action !== undefined) config.defaultAction = file.action;
+    for (const rule of file.rules) {
+      rules.delete(rule.id);
+      rules.set(rule.id, rule);
     }
     config.sources.push(path);
   }
