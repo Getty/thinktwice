@@ -1,0 +1,33 @@
+---
+class: standard
+completed: 2026-12-08T14:50:50Z
+created: 2026-12-08T06:06:22Z
+id: 24
+priority: high
+started: 2026-12-08T14:37:49Z
+status: done
+tags:
+- hook
+- live
+- decision
+title: 'fail-open sichtbar machen: kaputte Config schaltet alle Regeln still ab'
+updated: 2026-12-08T14:50:55Z
+---
+
+Live 2026-12-08 (k17): kaputte Projekt- oder lokale Datei (JSON, Regex): Hook exit 1 mit stderr, Befehl läuft, der Agent in -p sieht nichts ('no warnings'), kein Log-Eintrag; jede Regel aller Dateien ist aus (loadConfig wirft). README verspricht 'the error is shown' (interaktiv nicht geprüft). Mit THINKTWICE_ON_FAILURE=closed nennt die Meldung Datei und Ursache, aber keinen Ausweg. needs: Entscheidung, ggf. SDK (agent-bun-runtime): fail-open mit Nachricht an Agent/Nutzer (additionalContext/systemMessage), oder gültige Dateien weiter anwenden und nur die kaputte melden.
+
+2026-12-08 Getty-Entscheidung (Hub agent-developer k17): kaputte Datei schaltet nicht alle Regeln ab; gültige Dateien gelten weiter, die kaputte wird gemeldet (Datei, Ursache, Ausweg); THINKTWICE_ON_FAILURE=closed bleibt. Entwurf (Hauptagent): ganze Datei überspringen, Config.broken; Nutzer per notify-user (systemMessage) bei jedem Aufruf; Agent im Stopptext; rules/selftest melden, exit 1. Agent bei durchgelassenem Befehl: SDK hat kein add-context auf PreToolUse -> Hub-Kartenvorschlag. Schritt 1: rote Tests (test-writer).
+
+Step 1 red tests written (test/config, hook, cli, entry). Run: 32 fail, 493 pass; typecheck red (Config.broken missing). Replaced: config 'broken local file throws' + test.each 'rejects %j' (now: reported in broken, closed throws), hook 'broken configuration fails the hook' (now needs THINKTWICE_ON_FAILURE=closed), cli 'a broken configuration' (exact stderr -> '!' line, exit 1), entry open part (exit 1 -> systemMessage). Closed parts unchanged and green.
+
+Schritt 1 erledigt: rote Tests in config/hook/cli/entry (32 rot). Schritt 2: Fix (thinktwice-worker).
+
+Schritt 2 (worker): Fix in src/config.ts (Datei ganz lesen, dann mergen; kaputte -> LoadedConfig.broken, closed wirft wie bisher), src/handler.ts (notify-user bei jedem Aufruf, Hinweis im deny/ask-Grund), src/cli.ts (rules/selftest '!'-Zeile, exit 1; check meldet auf stderr), README, skills/thinktwice. Typ: LoadedConfig extends Config statt Config.broken, damit test/lib/helper.ts unverändert typcheckt. Offen: 1 roter Test, config.test.ts Zeile 'a file with "{broken" is reported as broken': erwartet 'thinktwice.json' in error; error ist nach Schnittstelle die Ursache ohne Pfad (Pfad steht in path). Die Zeile stammt aus dem alten throw-Test; Vorschlag: Erwartung auf 'JSON' ändern (test-writer). SDK-Befund bestätigt: kein add-context auf PreToolUse in 0.3.1 (beide Codecs, Kommentar claude-code.js: ADR 0009), obwohl beide Hosts additionalContext dort lesen.
+
+Check (Bun 1.4.5, linux-x64): typecheck grün; bun test 524 pass, 1 fail (die config.test.ts-Zeile '{broken' -> 'thinktwice.json'); build ok, dist/ neu gebaut, zweiter Testlauf gleich (524/1), entry.test.ts lief (nicht übersprungen). Fix sonst fertig.
+
+Fix steht (Worker), Testerwartung der Ursache korrigiert (test-writer): 525 pass, 0 fail. Block gelöst. Nächste Schritte: Live-Lauf (test-writer) und Review.
+
+Review: CHANGES_NEEDED (nur Doku/Tests): hook_system_message-Satz ohne Beleg, ask interaktiv geht an den Nutzer, Testlücken. Live (sonnet, 2.1.339, -p, Linux x64): systemMessage erscheint als system/informational 'PreToolUse:Bash says: …', Agent sieht sie nicht; Stopp (m-block aus gültiger Datei) nennt die kaputte Datei, Agent fasst sie nicht an. Review-Befund: PostToolUse/UserPromptSubmit-add-context ginge ohne SDK-Änderung, wäre aber neuer Hook-Ablauf -> Maintainer-Frage im Bericht. Schritt: Nachbesserung (worker Doku/src, test-writer test/).
+
+Committed 18642cf (release-manager). Check linux-x64: typecheck ok, 525 pass 0 fail, build ok, dist unchanged. Not pushed.
