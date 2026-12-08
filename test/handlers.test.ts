@@ -341,6 +341,28 @@ describe("verdict cache", () => {
     expect(await ask(cached(), ctx)).toEqual({ decision: "ack", reason: "x", cached: true });
   });
 
+  // k32: the cache hit must not outlive the handler settings that decided the verdict.
+  test("a kept allow is not reused once the handler no longer has mayAllow (k32)", async () => {
+    reply = () => Response.json({ decision: "allow", reason: "x" });
+    const ctx = context();
+    expect(await ask(cached({ mayAllow: true }), ctx)).toEqual({ decision: "allow", reason: "x" });
+    const second = await ask(cached({ mayAllow: false }), ctx);
+    expect(second.decision).toBe("ack");
+  });
+
+  test("a changed decision-relevant handler setting does not reuse the old entry (k32)", async () => {
+    reply = () => Response.json({ decision: "deny", reason: "x" });
+    const ctx = context();
+    await ask(cached(), ctx);
+    expect(seen).toHaveLength(1);
+    const moved = await ask(cached({ url: url("/assess2") }), ctx);
+    expect(moved.cached).toBeUndefined();
+    expect(seen).toHaveLength(2);
+    const parsed = await ask(cached({ parse: "json", reasonPath: "reason" }), ctx);
+    expect(parsed.cached).toBeUndefined();
+    expect(seen).toHaveLength(3);
+  });
+
   test("an entry older than the handler's cache time is asked again", async () => {
     reply = () => Response.json({ decision: "deny", reason: "x" });
     const ctx = context();

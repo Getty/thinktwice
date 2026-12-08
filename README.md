@@ -490,7 +490,7 @@ or `headers` expands against the cleaned one, where `${NODE_PATH}` is not set.
 | `reasonPath`, `decisionPath` | | dot paths into a JSON answer, list indices as numbers: `choices.0.message.content` |
 | `parse` | | `json`: the value at `reasonPath`/`decisionPath` (one path, or both the same) is itself an answer, as JSON text or object; see the chat-completions example |
 | `timeout` | 20 | seconds; at most 100 |
-| `cache` | 900 | seconds a verdict is kept, keyed by session, handler name, the matching rules and the command as the rules see it (without its leading `# ack:` lines and the dropped heredoc bodies); `0` keeps none. Failures are not kept |
+| `cache` | 900 | seconds a verdict is kept, keyed by session, handler name, the matching rules and the command as the rules see it (without its leading `# ack:` lines and the dropped heredoc bodies); `0` keeps none. Failures are not kept. Every other setting of the handler is part of the key too, so a changed handler (a removed `mayAllow`, say) is asked again at once |
 | `onError` | `ack` | when the handler fails (timeout, HTTP error, unreadable answer, unset variable): `ack` needs an acknowledgement, `block` refuses, `allow` runs the command |
 | `mayAllow` | `false` | lets an `allow` answer run the command; without it `allow` counts as `ack` |
 

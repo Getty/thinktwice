@@ -1147,8 +1147,9 @@ async function callMcp(handler, payload, ctx) {
   }
   return result.text;
 }
-function cacheFile(name, rules, text, ctx) {
-  const key = JSON.stringify([ctx.sessionId ?? "", name, rules.map((r) => r.id).sort(), text]);
+function cacheFile(name, handler, rules, text, ctx) {
+  const { cache: _, ...settings } = handler;
+  const key = JSON.stringify([ctx.sessionId ?? "", name, settings, rules.map((r) => r.id).sort(), text]);
   return join3(stateDir(ctx), "cache", createHash("sha256").update(key).digest("hex") + ".json");
 }
 function cacheGet(path, ttl) {
@@ -1174,11 +1175,14 @@ function cachePut(path, verdict) {
   } catch {}
 }
 var assess = async (name, handler, rules, command, text, acks, ctx) => {
-  const cache = handler.cache > 0 ? cacheFile(name, rules, text, ctx) : undefined;
+  const cache = handler.cache > 0 ? cacheFile(name, handler, rules, text, ctx) : undefined;
   if (cache) {
     const hit = cacheGet(cache, handler.cache);
-    if (hit)
+    if (hit) {
+      if (hit.decision === "allow" && !handler.mayAllow)
+        hit.decision = "ack";
       return hit;
+    }
   }
   const payload = buildPayload(rules, command, acks, ctx);
   let verdict;

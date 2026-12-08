@@ -190,8 +190,10 @@ export async function callMcp(handler: Handler, payload: Payload, ctx: Context):
   return result.text;
 }
 
-function cacheFile(name: string, rules: Rule[], text: string, ctx: Context): string {
-  const key = JSON.stringify([ctx.sessionId ?? "", name, rules.map((r) => r.id).sort(), text]);
+function cacheFile(name: string, handler: Handler, rules: Rule[], text: string, ctx: Context): string {
+  // every setting that shapes the verdict is part of the key; the keeping time is not
+  const { cache: _, ...settings } = handler;
+  const key = JSON.stringify([ctx.sessionId ?? "", name, settings, rules.map((r) => r.id).sort(), text]);
   return join(stateDir(ctx), "cache", createHash("sha256").update(key).digest("hex") + ".json");
 }
 
@@ -227,10 +229,13 @@ function cachePut(path: string, verdict: Verdict): void {
  * it answers with its `onError` (default: fall back to an acknowledgement).
  */
 export const assess: Assess = async (name, handler, rules, command, text, acks, ctx) => {
-  const cache = handler.cache > 0 ? cacheFile(name, rules, text, ctx) : undefined;
+  const cache = handler.cache > 0 ? cacheFile(name, handler, rules, text, ctx) : undefined;
   if (cache) {
     const hit = cacheGet(cache, handler.cache);
-    if (hit) return hit;
+    if (hit) {
+      if (hit.decision === "allow" && !handler.mayAllow) hit.decision = "ack";
+      return hit;
+    }
   }
   const payload = buildPayload(rules, command, acks, ctx);
   let verdict: Verdict;
