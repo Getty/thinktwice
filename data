@@ -1,0 +1,26 @@
+---
+claimed_at: 2026-12-08T05:55:04Z
+claimed_by: thinktwice-test-writer
+class: standard
+completed: 2026-12-08T05:54:58Z
+created: 2026-12-06T18:09:02Z
+id: 9
+priority: low
+started: 2026-12-08T05:48:00Z
+status: done
+tags:
+- test
+- handlers
+title: 'Entry-Test: stdio-MCP-Handler durch den echten Starter mit NODE_PATH'
+updated: 2026-12-08T05:55:04Z
+---
+
+Nit aus dem Review von k8: kein committeter Test laeuft durch den echten Starter. Ein Fall in test/entry.test.ts mit stdio-Handler (Fixture im env-Modus) und gesetztem NODE_PATH/BUN_OPTIONS haelt die Pruefung dauerhaft: Server bekommt die Werte des Nutzers, kein GETTY_BUN_* kommt an.
+
+2026-12-08 05:48 Schritt: Test in test/entry.test.ts (thinktwice-test-writer)
+
+Test in test/entry.test.ts: stdio-MCP-Handler durch getty-bun.sh run, NODE_PATH/BUN_OPTIONS kommen an, kein GETTY_BUN_*. Rot gegen dist/ von d2d8cc1^, grün auf HEAD; Check 437 pass, dist/ unverändert (Linux x64).
+
+2026-12-08 05:53 Review (thinktwice-reviewer): READY_WITH_NITS, Check 437 pass, dist/ byte-gleich. Nit 1: Grund wird bei 4000 Zeichen gekappt, PATH macht den Großteil aus -> kurzer PATH im Test (läuft). Nit 2: macOS nur über CI.
+
+Committed as 28a95e6, local only, test-only so no Changes entry.
