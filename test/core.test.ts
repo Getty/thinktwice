@@ -94,6 +94,77 @@ describe("evaluate", () => {
   });
 });
 
+// k18: the refusal text says only what the agent can do. A block cannot be acknowledged, so a block
+// refusal has no "then acknowledge" header and no `# ack:` instruction, also when an ack rule hit too.
+describe("refusal texts (k18)", () => {
+  const BLOCK = { id: "blk", action: "block", pattern: "MARKB", why: "Never." };
+  const ACK = { id: "ak", action: "ack", pattern: "MARKA", why: "Careful." };
+  const ASK = { id: "as", action: "ask", pattern: "MARKC", why: "Ask the user." };
+
+  test("a block alone: own header, no acknowledgement wording, still 'Cannot be acknowledged'", async () => {
+    const d = await run("echo MARKB", config([BLOCK]));
+    expect(d.action).toBe("deny");
+    expect(d.reason).toStartWith("thinktwice: this command was stopped.\n");
+    expect(d.reason).not.toContain("Think first, then acknowledge");
+    expect(d.reason).not.toContain("Missing: an acknowledgement");
+    expect(d.reason).toContain("Cannot be acknowledged");
+  });
+
+  test("a block and an ack rule, no ack given: the block is described, no ack is asked for", async () => {
+    const d = await run("echo MARKB MARKA", config([BLOCK, ACK]));
+    expect(d.action).toBe("deny");
+    expect(d.reason).toStartWith("thinktwice: this command was stopped.\n");
+    expect(d.reason).toContain("[blk]");
+    expect(d.reason).toContain("Cannot be acknowledged");
+    expect(d.reason).not.toContain("Think first, then acknowledge");
+    expect(d.reason).not.toContain("Missing: an acknowledgement");
+    expect(d.reason).not.toContain("# ack:");
+  });
+
+  test("a block next to a rule on an unconfigured handler: nothing asks for an acknowledgement", async () => {
+    const GATED = { id: "gt", action: "gate", pattern: "MARKG", why: "Gated." };
+    const d = await run("echo MARKB MARKG", config([BLOCK, GATED]));
+    expect(d.action).toBe("deny");
+    expect(d.reason).toContain("Cannot be acknowledged");
+    expect(d.reason).not.toContain("acknowledgement is required");
+    expect(d.reason).not.toContain("Missing: an acknowledgement");
+    expect(d.reason).not.toContain("# ack:");
+  });
+
+  test("a block from one handler and an error from another: no note asks for an acknowledgement", async () => {
+    const handlers = {
+      ha: compileHandler("ha", { type: "http", url: "https://judge.example/a" }),
+      hb: compileHandler("hb", { type: "http", url: "https://judge.example/b" }),
+    };
+    const assess: Assess = async (name) =>
+      name === "ha"
+        ? { decision: "deny", reason: "Serves production." }
+        : { decision: "ack", reason: "", error: "timeout after 5 s" };
+    const cfg = config([{ id: "ra", action: "ha", pattern: "MARKA", why: "A." }, { id: "rb", action: "hb", pattern: "MARKB", why: "B." }], { handlers });
+    const d = await evaluate("echo MARKA MARKB", cfg, context(), assess);
+    expect(d.action).toBe("deny");
+    expect(d.verdicts.hb?.error).toBe("timeout after 5 s"); // the error path ran
+    expect(d.reason).toContain("Cannot be acknowledged");
+    expect(d.reason).not.toContain("acknowledgement is required");
+    expect(d.reason).not.toContain("Missing: an acknowledgement");
+    expect(d.reason).not.toContain("# ack:");
+  });
+
+  test("only pending ack rules: header and the acknowledgement part stay", async () => {
+    const d = await run("echo MARKA", config([ACK]));
+    expect(d.action).toBe("deny");
+    expect(d.reason).toStartWith("thinktwice: this command was stopped. Think first, then acknowledge.");
+    expect(d.reason).toContain("Missing: an acknowledgement");
+    expect(d.reason).toContain("# ack:ak <reason");
+  });
+
+  test("an ask says that an ack line does not replace the confirmation", async () => {
+    const d = await run("echo MARKC", config([ASK]));
+    expect(d.action).toBe("ask");
+    expect(d.reason).toContain("An `# ack:` line does not replace this confirmation.");
+  });
+});
+
 describe("heredocs", () => {
   // k14: was followed by `echo done` and allowed. Another line anywhere in the command means every body is
   // checked (the body could be a script that line runs), so the claim is now: a command that is nothing but

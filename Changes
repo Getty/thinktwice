@@ -1,6 +1,10 @@
 Revision history for thinktwice
 
 {{$NEXT}}
+  - A refusal says only what the agent can do. A command stopped by a `block`
+    rule is refused without a request for an acknowledgement, also when an
+    `ack` rule matched beside it; the text of an `ask` says that an `# ack:`
+    line does not replace the confirmation.
   - `<project>/.claude/thinktwice.local.json` is read after the project's
     file, for rules kept out of the repository; its rules and handlers
     replace those of the same name, and its `action` sets the default. It

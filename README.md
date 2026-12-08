@@ -204,8 +204,8 @@ acknowledges nothing, and the rules check it with the rest.
 | Action | What happens |
 |---|---|
 | `ack` | Refused once, with `why` and `check`. The agent sends the same command again with a first line `# ack:<id> <reason>` (several rules: `# ack:publish,git-discard <reason>`); the reason needs at least 15 characters. Then it runs. |
-| `block` | Refused; no acknowledgement helps. The user runs it themselves (`! <command>`). |
-| `ask` | Handed to Claude Code's permission prompt, with `why` (documented by Claude Code: the user confirms; in a `-p` run, where nobody can answer, the call is denied, with `why`: seen with thinktwice; the interactive prompt not yet run with thinktwice). |
+| `block` | Refused; no acknowledgement helps. The user runs it themselves (`! <command>`). The refusal asks for no acknowledgement, also not for `ack` rules that matched beside it. |
+| `ask` | Handed to Claude Code's permission prompt, with `why` and the line ``An `# ack:` line does not replace this confirmation.`` (documented by Claude Code: the user confirms; in a `-p` run, where nobody can answer, the call is denied, with `why`: seen with thinktwice; the interactive prompt not yet run with thinktwice). |
 | `<handler>` | The handler's answer decides: `deny` is `block`, `ack` and `ask` as above, `allow` runs the command (only with `mayAllow`, otherwise it is `ack`). |
 
 When several rules match, `block` wins over everything, a missing acknowledgement over

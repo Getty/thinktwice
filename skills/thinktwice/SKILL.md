@@ -53,7 +53,8 @@ next to `⚠` rules stays refused however the `⚠` rules are acknowledged.
 The user decides in the permission prompt (documented by Claude Code; the prompt not yet
 run with thinktwice). In a headless run (`claude -p`) nobody can answer and the call
 arrives denied, with the reason (seen with thinktwice). A denial is the answer; do not
-resend. Under Codex an `ask` arrives as a refusal: the user runs the command themselves.
+resend, and an `# ack:` line does not replace the confirmation. Under Codex an `ask`
+arrives as a refusal: the user runs the command themselves.
 
 **`Assessment (<handler>): unavailable (…)`**: the handler failed; its `onError` chose the
 outcome. Report the failure to the user if it repeats.

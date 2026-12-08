@@ -933,12 +933,13 @@ function stripHeredocs(command) {
 function checkedText(command) {
   return stripHeredocs(stripAcks(command));
 }
+var ACK_INSTEAD = "An acknowledgement is required instead.";
 function indent(text) {
   return text.trim().split(`
 `).join(`
    `);
 }
-function describe3(group, rules, out) {
+function describe3(group, rules, out, asksAck = false) {
   for (const r of rules) {
     if (group.kind === "block") {
       out.push(`
@@ -950,8 +951,9 @@ function describe3(group, rules, out) {
     if (r.check)
       out.push(`   Check first: ${indent(r.check)}`);
   }
-  if (group.note)
-    out.push(`   ${group.handler ? `Assessment (${group.handler})` : "Note"}: ${indent(group.note)}`);
+  const note = asksAck && group.ackNote ? `${group.note} ${group.ackNote}` : group.note;
+  if (note)
+    out.push(`   ${group.handler ? `Assessment (${group.handler})` : "Note"}: ${indent(note)}`);
   if (group.kind === "block") {
     out.push("   Cannot be acknowledged. If it really has to happen, the user runs the command themselves (`! <command>`).");
   }
@@ -977,8 +979,8 @@ async function evaluate(command, config, context, assess) {
   for (const [name, rules] of byHandler) {
     const handler = config.handlers[name];
     if (handler === undefined) {
-      const note = `Handler '${name}' is not configured; an acknowledgement is required instead.`;
-      groups.push({ kind: "ack", rules, handler: "", note });
+      const note = `Handler '${name}' is not configured.`;
+      groups.push({ kind: "ack", rules, handler: "", note, ackNote: ACK_INSTEAD });
       continue;
     }
     if (locallyBlocked) {
@@ -988,11 +990,8 @@ async function evaluate(command, config, context, assess) {
     const v = await assess(name, handler, rules, command, text, acks, context);
     d.verdicts[name] = { decision: v.decision, cached: v.cached === true, ...v.error ? { error: v.error } : {} };
     const kind = { deny: "block", ack: "ack", ask: "ask", allow: "allow" }[v.decision];
-    let note = v.reason;
-    if (v.error) {
-      note = `unavailable (${v.error}).` + (kind === "ack" ? " An acknowledgement is required instead." : "");
-    }
-    groups.push({ kind, rules, handler: name, note });
+    const note = v.error ? `unavailable (${v.error}).` : v.reason;
+    groups.push({ kind, rules, handler: name, note, ...v.error && kind === "ack" ? { ackNote: ACK_INSTEAD } : {} });
   }
   const open = [];
   const short = [];
@@ -1010,23 +1009,24 @@ async function evaluate(command, config, context, assess) {
     }
   }
   const pending = [...open, ...short];
-  if (pending.length > 0 || groups.some((g) => g.kind === "block")) {
+  const blocked = groups.some((g) => g.kind === "block");
+  if (pending.length > 0 || blocked) {
     d.action = "deny";
-    const out = ["thinktwice: this command was stopped. Think first, then acknowledge."];
+    const out = [`thinktwice: this command was stopped.${blocked ? "" : " Think first, then acknowledge."}`];
     for (const g of groups) {
       if (g.kind === "block")
         describe3(g, g.rules, out);
       else if (g.kind === "ack") {
         const rules = g.rules.filter((r) => pending.includes(r.id));
         if (rules.length > 0)
-          describe3(g, rules, out);
+          describe3(g, rules, out, !blocked);
       }
     }
-    if (short.length > 0) {
+    if (short.length > 0 && !blocked) {
       out.push(`
 The reason is too short (at least ${MIN_REASON} characters) for: ${short.join(", ")}`);
     }
-    if (pending.length > 0) {
+    if (pending.length > 0 && !blocked) {
       out.push(`
 Missing: an acknowledgement. If the user approved this action, or it clearly belongs to the task, ` + `and you checked the points above, send the same command again with this first line:
 
@@ -1042,6 +1042,7 @@ Missing: an acknowledgement. If the user approved this action, or it clearly bel
     for (const g of groups)
       if (g.kind === "ask")
         describe3(g, g.rules, out);
+    out.push("\nAn `# ack:` line does not replace this confirmation.");
     d.reason = out.join(`
 `);
   }

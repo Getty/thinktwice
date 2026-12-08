@@ -169,6 +169,8 @@ interface Group {
   rules: Rule[];
   handler: string;
   note: string;
+  /** Shown after the note only when the refusal asks for an acknowledgement (no block in it). */
+  ackNote?: string;
 }
 
 export interface Decision {
@@ -179,11 +181,13 @@ export interface Decision {
   reason: string;
 }
 
+const ACK_INSTEAD = "An acknowledgement is required instead.";
+
 function indent(text: string): string {
   return text.trim().split("\n").join("\n   ");
 }
 
-function describe(group: Group, rules: Rule[], out: string[]): void {
+function describe(group: Group, rules: Rule[], out: string[], asksAck = false): void {
   for (const r of rules) {
     if (group.kind === "block") {
       out.push(`\n⛔ [${r.id}] ${group.handler ? `refused by ${group.handler}` : "blocked"}: ${r.why}`);
@@ -192,7 +196,8 @@ function describe(group: Group, rules: Rule[], out: string[]): void {
     }
     if (r.check) out.push(`   Check first: ${indent(r.check)}`);
   }
-  if (group.note) out.push(`   ${group.handler ? `Assessment (${group.handler})` : "Note"}: ${indent(group.note)}`);
+  const note = asksAck && group.ackNote ? `${group.note} ${group.ackNote}` : group.note;
+  if (note) out.push(`   ${group.handler ? `Assessment (${group.handler})` : "Note"}: ${indent(note)}`);
   if (group.kind === "block") {
     out.push("   Cannot be acknowledged. If it really has to happen, the user runs the command themselves (`! <command>`).");
   }
@@ -221,8 +226,8 @@ export async function evaluate(command: string, config: Config, context: Context
   for (const [name, rules] of byHandler) {
     const handler = config.handlers[name];
     if (handler === undefined) {
-      const note = `Handler '${name}' is not configured; an acknowledgement is required instead.`;
-      groups.push({ kind: "ack", rules, handler: "", note });
+      const note = `Handler '${name}' is not configured.`;
+      groups.push({ kind: "ack", rules, handler: "", note, ackNote: ACK_INSTEAD });
       continue;
     }
     if (locallyBlocked) {
@@ -233,11 +238,8 @@ export async function evaluate(command: string, config: Config, context: Context
     const v = await assess(name, handler, rules, command, text, acks, context);
     d.verdicts[name] = { decision: v.decision, cached: v.cached === true, ...(v.error ? { error: v.error } : {}) };
     const kind = ({ deny: "block", ack: "ack", ask: "ask", allow: "allow" } as const)[v.decision];
-    let note = v.reason;
-    if (v.error) {
-      note = `unavailable (${v.error}).` + (kind === "ack" ? " An acknowledgement is required instead." : "");
-    }
-    groups.push({ kind, rules, handler: name, note });
+    const note = v.error ? `unavailable (${v.error}).` : v.reason;
+    groups.push({ kind, rules, handler: name, note, ...(v.error && kind === "ack" ? { ackNote: ACK_INSTEAD } : {}) });
   }
 
   const open: string[] = [];
@@ -253,20 +255,22 @@ export async function evaluate(command: string, config: Config, context: Context
   }
   const pending = [...open, ...short];
 
-  if (pending.length > 0 || groups.some((g) => g.kind === "block")) {
+  const blocked = groups.some((g) => g.kind === "block");
+  if (pending.length > 0 || blocked) {
     d.action = "deny";
-    const out = ["thinktwice: this command was stopped. Think first, then acknowledge."];
+    // a block cannot be acknowledged: its refusal asks for no acknowledgement, also of the ack rules beside it
+    const out = [`thinktwice: this command was stopped.${blocked ? "" : " Think first, then acknowledge."}`];
     for (const g of groups) {
       if (g.kind === "block") describe(g, g.rules, out);
       else if (g.kind === "ack") {
         const rules = g.rules.filter((r) => pending.includes(r.id));
-        if (rules.length > 0) describe(g, rules, out);
+        if (rules.length > 0) describe(g, rules, out, !blocked);
       }
     }
-    if (short.length > 0) {
+    if (short.length > 0 && !blocked) {
       out.push(`\nThe reason is too short (at least ${MIN_REASON} characters) for: ${short.join(", ")}`);
     }
-    if (pending.length > 0) {
+    if (pending.length > 0 && !blocked) {
       out.push(
         "\nMissing: an acknowledgement. If the user approved this action, or it clearly belongs to the task, " +
           "and you checked the points above, send the same command again with this first line:\n\n" +
@@ -279,6 +283,7 @@ export async function evaluate(command: string, config: Config, context: Context
     d.action = "ask";
     const out = ["thinktwice: this command needs the user's confirmation."];
     for (const g of groups) if (g.kind === "ask") describe(g, g.rules, out);
+    out.push("\nAn `# ack:` line does not replace this confirmation.");
     d.reason = out.join("\n");
   }
   return d;
