@@ -1,0 +1,31 @@
+---
+class: standard
+completed: 2026-12-08T03:09:02Z
+created: 2026-12-06T17:07:10Z
+depends_on:
+- 2
+- 3
+- 4
+id: 5
+priority: high
+started: 2026-12-06T17:07:54Z
+status: done
+tags:
+- release
+title: Release 0.11.0
+updated: 2026-12-08T03:09:02Z
+---
+
+Version 0.11.0 in package.json und src/version.ts, Changes-Abschnitt stempeln, dist/ ohne Diff, Release-Check des release-managers. Tag v0.11.0 und Push nur mit Gettys Freigabe. Danach Marketplace-Eintrag ueber die Hub-Karte agent-developer k17.
+
+Schritt 1: release-manager bereitet Version 0.11.0 vor (package.json, src/version.ts, Changes-Stempel, dist/), ohne Commit; dann Review, Commit, Push. Tag/Release erst mit Gettys Wort.
+
+2026-12-07 22:37 Release prep done, uncommitted: 0.11.0 in package.json, src/version.ts, Changes stamped, dist/cli.js and dist/hook.js rebuilt (VERSION only). Check green (431 pass), second build identical, check-pins ok. Platform: linux only. Awaiting review and commit.
+
+Review (thinktwice-reviewer): READY_WITH_NITS. Linux x64: 431 pass, dist/ unchanged, check-pins ok. Nits taken: Changes gets the fail-open default and THINKTWICE_ON_FAILURE=closed; mayAllow bullet names onError allow; ack reason min. length; heredoc bullet next to the ack bullet; line 21 rewrapped. Next: commit, push, CI; then tag with Getty's word.
+
+Committed as d39fcfe (Release 0.11.0), review nits applied to Changes; check green (431 pass), dist unchanged by rebuild. Not pushed, not tagged.
+
+d39fcfe gepusht, CI 47936485033 gruen (ubuntu, macos). Tag v0.11.0: Getty sagt noch nicht (2026-12-08).
+
+Getty 2026-12-08: mach release. Tag v0.11.0 (annotiert) auf d39fcfe gepusht, GitHub-Release https://github.com/Getty/thinktwice/releases/tag/v0.11.0 mit dem 0.11.0-Abschnitt aus Changes. Marketplace: Hub-Karte agent-developer k17.
