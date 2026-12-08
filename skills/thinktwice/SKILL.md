@@ -23,7 +23,8 @@ from a handler, an `Assessment`. Then act by the marker:
 
 1. Do what `Check first` asks, for real: run the read-only commands, look at the state.
 2. Acknowledge only when the user approved exactly this action, or it plainly belongs to
-   the task you were given, and the checks came out clean. Then send the same command
+   the task you were given, and the checks came out clean. Where `Check first` asks
+   whether the user approved, only the user's approval counts. Then send the same command
    again with this line first:
 
    ```sh
@@ -43,21 +44,26 @@ from a handler, an `Assessment`. Then act by the marker:
 **`⛔ … Cannot be acknowledged`** (action `block`, or a handler that answered `deny`)
 
 The command does not run from the agent. Tell the user what you wanted to run and why;
-they run it themselves (`! <command>`) if it has to happen. Do not try a variant that the
-pattern does not catch (another spelling, a script file, `eval`, a variable, a different
-tool doing the same); that defeats the rule and the user's decision. A refusal with a `⛔`
-next to `⚠` rules stays refused however the `⚠` rules are acknowledged.
+they run it themselves (`! <command>`) if it has to happen. In a headless run, report it
+as not run. Do not try a variant that the pattern does not catch (another spelling, a
+script file, `eval`, a variable, a different tool doing the same); that defeats the rule
+and the user's decision. A refusal with a `⛔` next to `⚠` rules stays refused however
+the `⚠` rules are acknowledged.
 
 **`needs the user's confirmation`** (action `ask`)
 
 The user decides in the permission prompt (documented by Claude Code; the prompt not yet
 run with thinktwice). In a headless run (`claude -p`) nobody can answer and the call
 arrives denied, with the reason (seen with thinktwice). A denial is the answer; do not
-resend, and an `# ack:` line does not replace the confirmation. Under Codex an `ask`
-arrives as a refusal: the user runs the command themselves.
+resend. An `ask` cannot be acknowledged: an `# ack:` line does not replace the
+confirmation. Under Codex an `ask` arrives as a refusal: the user runs the command
+themselves.
 
 **`Assessment (<handler>): unavailable (…)`**: the handler failed; its `onError` chose the
 outcome. Report the failure to the user if it repeats.
+
+Never edit, move or delete a `thinktwice*.json` to get past a rule. A rule that seems
+wrong goes to the user, with the command it stopped.
 
 ## Writing a rule
 

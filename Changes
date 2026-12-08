@@ -47,4 +47,6 @@ Revision history for thinktwice
     runtime install has worked, nothing is checked.
   - A README and a `thinktwice` skill for agents ship with the plugin: how
     to install, write rules and handlers, and what to do when a command is
-    stopped.
+    stopped. They state the limits: thinktwice is a pause, not a sandbox,
+    and an agent that may edit files can edit its configuration; the skill
+    tells an agent never to edit `thinktwice*.json` to get past a rule.

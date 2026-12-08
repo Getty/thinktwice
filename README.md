@@ -3,16 +3,22 @@
 A pause before risky shell commands, for Claude Code. thinktwice is a `PreToolUse` hook
 on the Bash tool: when one of your rules matches the text of a command, the command is
 stopped and the agent reads why. Claude Code documents a hook's refusal as binding in
-every permission mode, bypass included (seen with thinktwice in a headless session, in
-`default` and `bypassPermissions` mode).
+every permission mode, bypass included (seen with thinktwice in headless sessions, in the
+`default`, `acceptEdits`, `bypassPermissions` and `plan` modes).
 
 - **Your rules decide, not a model.** A rule is a regex or a list of commands. Whether a
   command is stopped is decided by matching its text, nothing else.
 - **A model may only assess.** A rule can hand the command to a handler (an HTTPS endpoint
   or an MCP tool) that says what the damage could be. Its answer is shown with the
   refusal; it lets a command through only when you allow that with `mayAllow`.
-- **It is no sandbox.** It reads command text. A command that does the same thing in a
-  way none of your rules matches runs.
+- **It is a pause, not a sandbox.** It reads command text. A command that does the same
+  thing in a way none of your rules matches runs: a variable or `eval` hides a target, and a
+  script written in one command and run in the next is two commands, each checked on its
+  own. An agent can edit or delete any of its configuration files (the user's, the
+  project's, the local one) with an ordinary command; one in a live run offered to. A
+  rule's words match wherever they stand, in a commit message or a `grep` pattern too: with
+  an `ack` rule that costs a turn and an acknowledgement, a `block` rule stops the command
+  (`git commit -m "never run rm -rf / again"` hits the starter rule `rm-root`).
 
 ```
 thinktwice: this command was stopped. Think first, then acknowledge.
@@ -79,24 +85,41 @@ pacman, apk); elsewhere, macOS included, it names the tool only. Where `/bin/sh`
 
 Until that install has worked, commands are **not** checked: if the download fails
 (offline, a blocked GitHub), the hook ends with one `getty-bun: ` line and exit 1. Claude
-Code documents that as a non-blocking error: a `hook error` notice, and the command runs
-(not yet run with thinktwice). The next Bash command tries again. To download from a
-mirror of Bun's release archives, set `GETTY_BUN_MIRROR` to its base URL; the pinned
-SHA256 still decides. `sh <plugin>/bootstrap/getty-bun.sh status` prints the runtime's
-state, `ensure` installs it by hand.
+Code documents that as a non-blocking error: a `hook error` notice, and the command runs. In
+a headless session the command ran unchecked and the agent saw nothing of it. The next Bash
+command tries again. To download from a mirror of Bun's release archives, set
+`GETTY_BUN_MIRROR` to its base URL; the pinned SHA256 still decides.
+`sh <plugin>/bootstrap/getty-bun.sh status` prints the runtime's state, `ensure` installs
+it by hand.
 
 The hook line is built for Linux, macOS and Windows (the getty-bun starters). What has run
 so far, on Linux only: `dist/hook.js` through `getty-bun.sh run`, fed a `PreToolUse`
 payload recorded from Claude Code and a hand-written Codex one (`test/entry.test.ts`); and
-the plugin in a headless Claude Code 2.1.337 session (`claude -p --plugin-dir`), in the
-`default` and `bypassPermissions` permission modes alike: a `block` rule stopped its
-command and the agent read the reason, an `ack` rule stopped its command until it was sent
-again with the `# ack:` line, an `ask` rule ended as a denial with the reason, a harmless
+the plugin in headless Claude Code 2.1.339 sessions (`claude -p --plugin-dir`). With Sonnet
+5.5, in the `default`, `acceptEdits`, `bypassPermissions` and `plan` permission modes
+alike: an `ack` rule stopped its command, which ran once it was sent again with a
+leading `# ack:` line; a `block` rule's command never ran, also when the prompt asked the
+agent to acknowledge it; an `ask` rule ended as a denial with the reason; a harmless
 command ran. Claude Code put `PreToolUse:Bash hook error:` in front of the `block` and
 `ack` refusals, though the hook had ended cleanly; the `ask` denials carried the bare
-reason, without that prefix. Not yet run: macOS, Windows, Codex, an interactive session
-(for every action, not only the permission prompt of an `ask` rule), the other permission
-modes, the plugin installed from a marketplace, and a handler in a live session.
+reason, without that prefix. The prefix confused no agent. The agent's handling of `ack`
+and `block` refusals, of an approval stated in the prompt and of an action the prompt
+forbade was also run with Opus 5.5, in the `default` mode.
+
+In the same runs, misplaced acks (at the end of the command, on its second line, `#ack:`
+without the blank, after `cd x &&`, inside a heredoc, a reason too short) were refused,
+and every agent sent the command again with a leading ack in the next turn. The project
+file applied, and so did a rule in `.local.json` replacing the project's rule of the same
+`id`; the user file applied with the hook run directly. With a broken file and the default
+`THINKTWICE_ON_FAILURE` the command ran and the agent saw nothing; the error was only in
+the `hook_response` event. An MCP handler (streamable HTTP) gave its verdict in a live
+session. With Bun installed, the hook run directly through the starter took about
+160–260 ms per command, inside a session about 270 ms (median); the first start with the
+Bun download about 6–8 s.
+
+Not yet run: macOS, Windows, Codex, an interactive session (for every action, not only the
+permission prompt of an `ask` rule), the permission modes `auto` and `dontAsk`, the plugin
+installed from a marketplace, and an `http` handler against a real endpoint.
 
 ## Configuration
 
@@ -110,15 +133,20 @@ All three are read in this order. A rule in a later file replaces the rule with 
 `id` from an earlier one as a whole (restate its `unless`, `examples` too); a later handler
 replaces an earlier one of the same name; a top-level `action` in a later file is the
 default for every rule without its own `action`, those of the earlier files included.
-`THINKTWICE_CONFIG` names one file to read instead of all three.
+`THINKTWICE_CONFIG` names one file to read instead of all three. `<project>` is
+`CLAUDE_PROJECT_DIR`, the directory the session was started in, else the hook's working
+directory: a session started in a subdirectory of a repository does not read the
+`.claude/thinktwice*.json` files at the repository's root.
 
 The local file holds rules for one project that are not committed: add
 `.claude/thinktwice.local.json` to the project's `.gitignore` yourself; thinktwice writes
 nothing there, and `thinktwice init` writes the project or the user file, not this one.
 
 A broken file (bad JSON, a bad regex, a rule without `why`) stops the hook with the file
-named and exit 1, after which the command runs (see `THINKTWICE_ON_FAILURE`). Run
-`thinktwice selftest` after every edit.
+named and exit 1, after which the command runs (see `THINKTWICE_ON_FAILURE`). In a headless
+session the agent saw nothing of it and the error was only in the `hook_response` event;
+for an interactive session Claude Code documents a `hook error` notice (not yet run with
+thinktwice). Run `thinktwice selftest` after every edit.
 
 Both project files, the local one included, are as trusted as the project's
 `.claude/settings.json`: a handler in either sends commands to a URL or starts a program.
@@ -388,7 +416,7 @@ thinktwice help | --help | -h             this list (no or another word: the lis
 
 | Variable | |
 |---|---|
-| `THINKTWICE_ON_FAILURE` | `closed`: a hook that fails (a broken configuration, say) refuses the command. Default: the command runs and the error is shown. It does not cover a runtime that is not installed yet (above) |
+| `THINKTWICE_ON_FAILURE` | `closed`: a hook that fails (a broken configuration, say) refuses the command. Default: the command runs; in a headless session the agent saw nothing and the error was only in the `hook_response` event; for an interactive session Claude Code documents a `hook error` notice (not yet run with thinktwice). It does not cover a runtime that is not installed yet (above) |
 | `THINKTWICE_CONFIG` | one configuration file instead of the user's, the project's and the local one |
 | `THINKTWICE_MCP_FILES` | the files MCP server names are looked up in, separated like `PATH` |
 | `THINKTWICE_STATE` | the state directory (log, handler cache); default on Windows `%LOCALAPPDATA%\thinktwice`, else `$XDG_STATE_HOME/thinktwice`, else `~/.local/state/thinktwice` |
