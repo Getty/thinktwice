@@ -1,0 +1,32 @@
+---
+claimed_at: 2026-12-08T06:55:11Z
+claimed_by: thinktwice-test-writer
+class: standard
+completed: 2026-12-08T06:55:11Z
+created: 2026-12-08T06:05:49Z
+id: 19
+priority: medium
+started: 2026-12-08T06:07:11Z
+status: done
+tags:
+- config
+- live
+title: Unbekannte Schlüssel einer Regel melden (rules/selftest)
+updated: 2026-12-08T06:55:11Z
+---
+
+Live 2026-12-08 (k17): {"actoin":"block"} wird still zu ack, 'unles' ignoriert; rules und selftest schweigen (src/core.ts:64-101). Ergebnis: rules und selftest markieren unbekannte Regelschlüssel mit '!' (wie bei action 'blokc'), selftest Exit 1. Kein harter Fehler: der würde per fail-open alle Regeln abschalten.
+
+2026-12-08 06:07 Schritt 1: fehlender Test (thinktwice-test-writer), dann Fix (thinktwice-worker)
+
+2026-12-08 06:10 Schritt 1 fertig: fehlende Tests in test/core.test.ts bzw. test/cli.test.ts, rot aus dem beabsichtigten Grund (444 pass, 12 fail). Schritt 2: Fix (thinktwice-worker).
+
+Tests (test-writer) und Fix (worker) fertig; Check 446 pass 0 fail, dist/ neu gebaut, zweiter Build byte-gleich (Linux x64).
+
+2026-12-08 06:24 Review: READY_WITH_NITS. Nit: _comment/$comment in einer Regel lässt selftest scheitern; README sagt es nicht -> Satz im README.
+
+Review-Runde 2: README-Satz zu _comment/$comment; Check 504 pass.
+
+2026-12-08 06:50 Review 2: READY (Check 504 pass, dist/ byte-gleich).
+
+2026-12-08 06:55 Commit 5aec6ff (thinktwice-release-manager), Check nach dem Commit grün, Linux x64.
