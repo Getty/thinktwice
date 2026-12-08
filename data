@@ -1,0 +1,31 @@
+---
+class: standard
+completed: 2026-12-08T16:07:26Z
+created: 2026-12-06T19:17:44Z
+id: 13
+priority: medium
+started: 2026-12-08T15:50:28Z
+status: done
+tags:
+- ci
+title: 'CI: Windows-Lauf (getty-bun.cmd, Hook ueber cmd)'
+updated: 2026-12-08T16:12:26Z
+---
+
+Fund aus dem k2-Review: package.json nennt keine gettyBun.platforms, Windows wird also ueber getty-bun.cmd bedient, aber CI hat nur ubuntu und macOS. Zu klaeren: windows-latest in die Matrix (Starter ensure ueber .cmd/.ps1, Build, Tests, dist-Pruefung), oder Windows ausdruecklich nicht unterstuetzt (dann gettyBun.platforms setzen und README nennen). Entscheidung Getty.
+
+2026-12-08 Getty-Entscheidung (Hub agent-developer k17): kleiner Windows-Job in der CI: echter Starter (getty-bun.cmd) und die Hook-Zeile einmal durch, plus die Tests, die heute Windows überspringen, soweit sinnvoll. Nur lokal committen; grün erst nach dem Push sichtbar. Schritt: ci.yml (worker) und Windows-Tests (test-writer) parallel.
+
+2026-12-08 15:52 worker: started the ci.yml windows job. Hook shell on Windows per skill getty-bun-integration claude-code.md: Git Bash when installed, else PowerShell (which one not documented), so the hook line runs under all three (powershell 5.1, pwsh, Git Bash) from a Bun script under .github/scripts/.
+
+2026-12-08 15:56 worker step done (not committed, not handed off: the test-writer's Windows tests run in parallel). ci.yml: new job windows (windows-latest, 20 min, bash default): checkout (pinned SHA), tools incl. powershell/pwsh versions, no CR in starters/hooks.json/dist, cache ~/.getty/runtimes keyed on getty-bun.ps1, ensure+status through getty-bun.cmd under Windows PowerShell 5.1 (fails unless the slot lies under USERPROFILE/.getty/runtimes, the cached path), BUN from status, bun install --frozen-lockfile, typecheck, bun test ./test/ on the committed dist/ (no rebuild), then .github/scripts/hook-line.ts: the exact line of hooks/hooks.json with CLAUDE_PLUGIN_ROOT substituted and exported, temp HOME/USERPROFILE/project/THINKTWICE_STATE, THINKTWICE_CONFIG=examples, under PowerShell 5.1, pwsh and Git Bash (missing shell = failure): rm -rf / -> exit 0 + deny [rm-root], recorded pwd -> exit 0 silent, broken config + THINKTWICE_ON_FAILURE=closed -> exit 2 (the '; exit $LASTEXITCODE' tail). Locally (Linux x64): script green under sh and bash, red under a broken host word (negative control); YAML parsed with Bun.YAML, actions SHA-pinned; script tsc --strict clean; check green (621 pass, 23 skip, 0 fail), dist/ unchanged. Not run: anything on Windows, the PowerShell lines (no pwsh here). README: CI paragraph, Windows job not run yet.
+
+an thinktwice-reviewer
+
+Schritt: ci.yml windows-Job + .github/scripts/hook-line.ts (worker), Windows-Zweige test/entry.test.ts, stateDir-Tests test/config.test.ts (test-writer) fertig, nicht committet. Linux: 621 pass, 23 skip. Beide Wege bleiben (Tests: cmd + Kernfaelle; Skript: exakte hooks.json-Zeile, Git Bash). Naechster Schritt: Review.
+
+2026-12-08 16:04 worker: review findings B5-B8 fixed (not committed). B5: check job (Linux, macOS) runs .github/scripts/hook-line.ts after Test. B6: script compares the hooks.json line with the documented Claude Code line (getty-bun-integration claude-code.md, placeholder kept); negative control codex -> exit 1 with found/expected. B7: tsconfig include gains .github/scripts; tsc --listFilesOnly lists the script; typecheck exit 0. B8: LF step requires grep rc 1; tried locally under bash -eo pipefail: clean -> 0, empty dist glob (rc 2) -> 1, CR -> 1. Check: typecheck 0, test 621 pass 16 skip 0 fail, build 0, dist/ unchanged; script green under sh and bash.
+
+2026-12-08 16:06 worker: review R2 fixed: README CI paragraph names the hook-line step of the check job (sh, bash; Linux, macOS) and that it has not run in CI yet, like the Windows job. Only that paragraph changed.
+
+Committed 376eb9c locally (no push, no tag). Check: typecheck 0, 621 pass / 16 skip / 0 fail, build ok, dist/ unchanged. Nothing ran on Windows: first CI run after the push is still pending.
