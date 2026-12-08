@@ -1,0 +1,27 @@
+---
+claimed_at: 2026-12-08T19:29:24Z
+claimed_by: main
+class: standard
+completed: 2026-12-08T19:29:24Z
+created: 2026-12-08T16:12:11Z
+id: 33
+priority: low
+started: 2026-12-08T19:24:06Z
+status: done
+tags:
+- core
+title: Laengengrenze greift auch ohne jede Regel
+updated: 2026-12-08T19:29:35Z
+---
+
+Gesamtreview k17 (2026-12-08): src/core.ts, die 32-KiB-Grenze aus k30 lehnt einen Befehl ueber 32 KiB auch dann als 'too long to check' ab, wenn keine Regel geladen ist (leere Konfiguration {} oder alle Dateien kaputt). README ('only when a configuration is loaded') deckt das nur formal. Entscheiden: ohne Regeln durchlassen (nichts zu pruefen) oder so lassen und das README genauer. Fertig: Entscheidung, Test, ggf. Fix.
+
+Entscheidung Maintainer (2026-12-08): ohne geladene Regeln gilt die Grenze nicht, der Befehl läuft (nichts zu prüfen). Schritt 1/4: roter Test (thinktwice-test-writer).
+
+Schritt 2/4: Fix (thinktwice-worker). Roter Test: test/core.test.ts:962.
+
+Fix fertig (src/core.ts: Grenze nur mit mindestens einer Regel; README angepasst). Schritt 3/4: Review.
+
+Review: bereit. Schritt 4/4: Commit (thinktwice-release-manager).
+
+2026-12-08 19:29 Committed in b290747.
