@@ -1,8 +1,8 @@
 # thinktwice
 
-A pause before risky shell commands, for Claude Code. thinktwice is a `PreToolUse` hook
-on the Bash tool: when one of your rules matches the text of a command, the command is
-stopped and the agent reads why. Claude Code documents a hook's refusal as binding in
+A pause before risky shell commands, for Claude Code users who let an agent run Bash,
+bypass mode included. thinktwice is a `PreToolUse` hook on the Bash tool: when one of your
+rules matches the text of a command, the command is stopped and the agent reads why. Claude Code documents a hook's refusal as binding in
 every permission mode, bypass included (seen with thinktwice in headless sessions, in the
 `default`, `acceptEdits`, `bypassPermissions` and `plan` modes).
 
@@ -35,15 +35,22 @@ Without such words: do not acknowledge. Tell the user what you would run and why
 
 ## Install
 
-Getty's marketplace carries thinktwice from release 0.11.0 on. In Claude Code:
+From a checkout (nothing to build, `dist/` is committed):
+
+```sh
+git clone https://github.com/Getty/thinktwice.git
+claude --plugin-dir ./thinktwice
+```
+
+Getty's marketplace takes thinktwice in with its first release (0.11.0, not out yet); then,
+in Claude Code:
 
 ```
 /plugin marketplace add https://github.com/Getty/marketplace.git
 /plugin install thinktwice@getty
 ```
 
-Then start a new session. Before the marketplace entry is there, or to try a checkout:
-`claude --plugin-dir /path/to/thinktwice`.
+and start a new session.
 
 Without a configuration file thinktwice does nothing. Write the starter rules
 ([`examples/thinktwice.json`](examples/thinktwice.json)) and test them:
@@ -92,8 +99,8 @@ command tries again. To download from a mirror of Bun's release archives, set
 `sh <plugin>/bootstrap/getty-bun.sh status` prints the runtime's state, `ensure` installs
 it by hand.
 
-The hook line is built for Linux, macOS and Windows (the getty-bun starters). What has run
-so far, on Linux only: `dist/hook.js` through `getty-bun.sh run`, fed a `PreToolUse`
+The hook line is built for Linux, macOS and Windows (the getty-bun starters). In CI it runs
+on all three (below). What has run so far outside CI, on Linux only: `dist/hook.js` through `getty-bun.sh run`, fed a `PreToolUse`
 payload recorded from Claude Code and a hand-written Codex one (`test/entry.test.ts`); and
 the plugin in headless Claude Code 2.1.339 sessions (`claude -p --plugin-dir`). With Sonnet
 5.5, in the `default`, `acceptEdits`, `bypassPermissions` and `plan` permission modes
@@ -122,7 +129,7 @@ MCP handler (streamable HTTP) gave its verdict in a live session. With Bun insta
 hook run directly through the starter took about 160–260 ms per command, inside a session
 about 270 ms (median); the first start with the Bun download about 6–8 s.
 
-Not yet run: macOS, Windows, Codex, an interactive session (for every action, not only the
+Not yet run: a session on macOS or Windows, Codex, an interactive session (for every action, not only the
 permission prompt of an `ask` rule), the permission modes `auto` and `dontAsk`, the plugin
 installed from a marketplace, and an `http` handler against a real endpoint.
 
@@ -132,9 +139,8 @@ hook line of `hooks/hooks.json`, exactly as written, under `sh` and `bash`
 pass, and exit code 2 must come through. A smaller Windows job installs Bun through
 `getty-bun.cmd` under Windows PowerShell 5.1, runs the typecheck and the tests on the
 committed `dist/`, and runs the same script under Windows PowerShell 5.1, PowerShell 7 and
-Git Bash, the shells Claude Code may run the hook line in there. Neither the hook-line
-step on Linux and macOS nor the Windows job has run in CI yet; the script has run locally
-on Linux under `sh` (dash) and `bash`.
+Git Bash, the shells Claude Code may run the hook line in there. All three jobs, the
+hook-line steps included, passed in CI (ubuntu-latest, macos-latest, windows-latest).
 
 ## Configuration
 
