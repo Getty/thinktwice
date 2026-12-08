@@ -5,6 +5,7 @@ import { delimiter, join } from "node:path";
 import { compileHandler } from "../src/config.ts";
 import { checkedText, commandRegex, compileRule, evaluate, parseAcks, selftest, stripHeredocs, toRegExp } from "../src/core.ts";
 import type { Assess } from "../src/types.ts";
+import * as core from "../src/core.ts";
 import { RULES, config, context, rules, tmp } from "./lib/helper.ts";
 
 const never: Assess = async () => {
@@ -441,25 +442,25 @@ describe("heredoc bodies (k14)", () => {
   });
 
   // The review's nit: `findIndex` restarted at 0 for every heredoc, 19 s for 1 MiB. The check is linear.
-  test("about 1 MiB of empty safe heredocs is checked in linear time, far under the old 18 s", async () => {
+  // k30: evaluate() now stops a checked text over MAX_CHECKED unchecked, so the claim "linear in the
+  // length" is tested where the scanning happens (stripHeredocs, checkedText), and at evaluate() only
+  // that such an input is stopped, not matched against rules.
+  test("about 1 MiB of empty safe heredocs is scanned in linear time, far under the old 18 s", async () => {
     const unit = `cat <<'E'${NL}E${NL}`;
     const command = unit.repeat(Math.ceil((1 << 20) / unit.length));
     expect(command.length).toBeGreaterThanOrEqual(1 << 20);
     const t0 = performance.now();
-    const d = await run(command);
+    stripHeredocs(command);
+    const text = checkedText(command);
     const ms = performance.now() - t0;
-    expect(d.action).toBe("allow");
     expect(ms).toBeLessThan(5000); // ~100-130 ms on linux; 5 s leaves a slow CI runner room and stays far below the old 18 s
-  }, 60_000);
-
-  test("about 1 MiB of empty safe heredocs and a last line is checked in linear time, far under the old 18 s", async () => {
-    const unit = `cat <<'E'${NL}E${NL}`;
-    const command = unit.repeat(Math.ceil((1 << 20) / unit.length)) + `echo done`;
-    const t0 = performance.now();
+    expect(text.length).toBeGreaterThan(32 * 1024); // the empty heredocs stay in the text: over the k30 limit
+    const t1 = performance.now();
     const d = await run(command);
-    const ms = performance.now() - t0;
-    expect(d.action).toBe("allow"); // checked whole: nothing in it matches a rule
-    expect(ms).toBeLessThan(5000); // ~100-130 ms on linux; 5 s leaves a slow CI runner room and stays far below the old 18 s
+    expect(performance.now() - t1).toBeLessThan(5000);
+    expect(d.action).toBe("deny");
+    expect(d.hits).toEqual([]);
+    expect(d.reason).toContain("stopped");
   }, 60_000);
 
   // Everything else is checked whole. `ran` is what bash executes (documentation, see above).
@@ -726,17 +727,25 @@ describe("the leading ack lines acknowledge (k12)", () => {
 
   // About 500 KB. The scanner of the first fix took 37 s and more on nested `$(` followed by `$'..'`
   // (50 s for this exact input, measured); a leading-line read is linear.
-  test("an input of about 500 KB is checked in linear time, far under the old 18 s", async () => {
+  // k30: over MAX_CHECKED evaluate() stops the input unchecked; the linear time is tested on the scan
+  // (parseAcks, checkedText), and the stop at evaluate().
+  test("an input of about 500 KB is scanned in linear time, far under the old 18 s, and stopped over the limit", async () => {
     const nasty = "$(".repeat(60_000) + "$'a' ".repeat(76_000);
     const command = `# ack:reboot ${R}\n${nasty}\n${D} && reboot`;
     expect(command.length).toBeGreaterThan(480_000);
     const t0 = performance.now();
-    const d = await run(command);
+    expect(parseAcks(command)).toEqual({ reboot: R });
+    const text = checkedText(command);
     const ms = performance.now() - t0;
-    expect(d.hits.map((r) => r.id)).toEqual(["zfs-destroy", "reboot"]);
-    expect(d.action).toBe("deny");
-    expect(d.acked).toEqual(["reboot"]);
     expect(ms).toBeLessThan(5000); // ~100-130 ms on linux; 5 s leaves a slow CI runner room and stays far below the old 18 s
+    expect(text.length).toBeGreaterThan(32 * 1024);
+    expect(text).not.toContain("# ack:");
+    expect(text.startsWith("$(")).toBe(true);
+    const d = await run(command);
+    expect(d.action).toBe("deny");
+    expect(d.hits).toEqual([]);
+    expect(d.acked).toEqual([]);
+    expect(d.reason).toContain("stopped");
   });
 });
 
@@ -910,5 +919,132 @@ describe("handlers", () => {
     expect(d.reason).toContain("⛔ [zfs-destroy] refused by damage");
     expect(d.reason).toContain("⛔ [reboot] refused by damage");
     expect(d.reason.match(/Assessment \(damage\): No\./g)).toHaveLength(1);
+  });
+});
+
+// k30: the checked text has a length limit; a command over it is stopped unchecked (safe side).
+describe("length limit (k30)", () => {
+  const LIMIT = 32 * 1024;
+  // the limit is measured on checkedText: `echo ` plus filler, as long as asked
+  const sized = (n: number) => "echo " + "a".repeat(n - 5);
+  const counting = () => {
+    const calls: string[] = [];
+    const assess: Assess = async (name) => {
+      calls.push(name);
+      return { decision: "allow", reason: "x", cached: false };
+    };
+    return { calls, assess };
+  };
+
+  test("MAX_CHECKED is exported and is 32 KiB", () => {
+    expect((core as Record<string, unknown>).MAX_CHECKED).toBe(LIMIT);
+  });
+
+  test("a command of exactly the limit is checked as before", async () => {
+    expect(checkedText(sized(LIMIT)).length).toBe(LIMIT);
+    expect((await run(sized(LIMIT))).action).toBe("allow");
+    const d = await run(sized(LIMIT - 8) + "; reboot");
+    expect(d.action).toBe("deny");
+    expect(d.reason).toContain("[reboot]");
+  });
+
+  test("one character over the limit is stopped, though no rule would match", async () => {
+    const d = await run(sized(LIMIT + 1));
+    expect(d.action).toBe("deny");
+    expect(d.hits).toEqual([]);
+    expect(d.reason).toStartWith("thinktwice: this command was stopped.");
+    expect(d.reason).toContain(String(LIMIT + 1));
+    expect(d.reason).toMatch(/32768|32 KiB/);
+    expect(d.reason).toContain("cat > FILE <<'EOF'");
+  });
+
+  test("over the limit no rule is checked and no handler is called", async () => {
+    const { calls, assess } = counting();
+    const cfg = config([{ ...RULES[1], action: "damage" }], { handlers: { damage: compileHandler("damage", { type: "http", url: "https://judge.example/a" }) } });
+    const d = await evaluate(sized(LIMIT + 1) + "; reboot", cfg, context(), assess);
+    expect(d.action).toBe("deny");
+    expect(d.hits).toEqual([]);
+    expect(d.reason).not.toContain("[reboot]");
+    expect(calls).toEqual([]);
+  });
+
+  test("an acknowledgement does not help, and its own line is not counted", async () => {
+    const ack = "# ack:reboot the user approved the restart of this host\n";
+    const over = await run(ack + sized(LIMIT + 1));
+    expect(over.action).toBe("deny");
+    expect(over.reason).toContain("stopped");
+    expect(over.reason).not.toContain("Missing: an acknowledgement");
+    expect(over.reason).not.toContain("# ack:reboot <reason");
+    // the length of the ack line decides nothing: the text under it is at the limit
+    expect((await run(ack + sized(LIMIT))).action).toBe("allow");
+  });
+
+  test("the body of a safe heredoc does not count", async () => {
+    const body = "line of text\n".repeat(20000);
+    const command = `cat > notes.md <<'EOF'\n${body}EOF`;
+    expect(command.length).toBeGreaterThan(LIMIT * 5);
+    expect((await run(command)).action).toBe("allow");
+    // a heredoc fed to a shell is checked whole, so it counts
+    const shell = await run(`bash <<'EOF'\n${body}EOF`);
+    expect(shell.action).toBe("deny");
+    expect(shell.reason).toContain("stopped");
+  });
+});
+
+// k30: selftest warns about patterns that can take quadratic or exponential time.
+describe("slowPatterns (k30)", () => {
+  const slow = (r: Record<string, unknown>): string[] => {
+    const fn = (core as Record<string, unknown>).slowPatterns as ((rule: unknown) => string[]) | undefined;
+    if (typeof fn !== "function") throw new Error("src/core.ts does not export slowPatterns");
+    return fn(core.compileRule({ id: "t", why: "a reason", ...r }, "test"));
+  };
+
+  for (const pattern of ["(a+)+$", "(\\w+\\s?)*$", "(.*)*x", "(a|aa)+$", ".*.*x", "\\S+\\S+x", "(x+x+)+y", "(\\S+)(\\S+)x", "\\S+\\s*\\S+x", "\\w+(\\w+)x", "git\\s+push\\s+\\S*\\s*--force", "\\brm\\s+(-\\w+\\s+)*/", "a+a+$"]) {
+    test(`warns about ${pattern}`, () => {
+      expect(slow({ pattern }).length).toBeGreaterThan(0);
+    });
+  }
+
+  test("warns about an `unless` as well", () => {
+    expect(slow({ pattern: "reboot", unless: "(a+)+$" }).length).toBeGreaterThan(0);
+  });
+
+  for (const pattern of ["\\bgit\\s+push\\b", "rm\\s+-rf\\s+/", "^reboot\\b", "DROP\\s+TABLE", "curl.*\\|\\s*sh", "(?i)drop\\s+table", "\\bdd\\b[^\\n]{0,256}?\\bof=/dev/", "rm\\s+-rf\\s+.*", "(?m)^\\s*rm\\s+.*$", "(?s)x\\s+.*$"]) {
+    test(`does not warn about ${pattern}`, () => {
+      expect(slow({ pattern })).toEqual([]);
+    });
+  }
+
+  test("does not look at the regexes made from `commands`", () => {
+    expect(slow({ commands: ["git push", "kubectl delete", "docker compose down"] })).toEqual([]);
+  });
+
+  test("no rule of examples/thinktwice.json warns", () => {
+    const raw = JSON.parse(readFileSync(join(import.meta.dir, "..", "examples", "thinktwice.json"), "utf8")) as { rules: Record<string, unknown>[] };
+    for (const r of raw.rules) expect([r.id, slow(r)]).toEqual([r.id, []]);
+  });
+
+  test("a catastrophic user rule over 1 MiB is decided in well under a second", async () => {
+    // a subprocess, killed after 5 s: the regex must not hold this process. (JavaScriptCore gives up on (a+)+$ at 1 MiB and reports no match, so the unfixed code answers allow here.)
+    const dir = tmp();
+    const script = join(dir, "slow.ts");
+    const src = join(import.meta.dir, "..", "src", "core.ts");
+    writeFileSync(
+      script,
+      `import { compileRule, evaluate } from ${JSON.stringify(src)};
+const rule = compileRule({ id: "slow", pattern: "(a+)+$", why: "a catastrophic rule" }, "t");
+const cfg = { rules: [rule], handlers: {}, defaultAction: "ack", sources: ["t"], broken: [] } as any;
+const never = async () => { throw new Error("no handler"); };
+const t = performance.now();
+const d = await evaluate("a".repeat(1024 * 1024) + "!", cfg, {} as any, never as any);
+console.log(JSON.stringify({ action: d.action, ms: performance.now() - t }));
+`,
+    );
+    const p = Bun.spawn([process.execPath, script], { stdout: "pipe", stderr: "pipe", timeout: 5000, killSignal: "SIGKILL" });
+    const out = await new Response(p.stdout).text();
+    await p.exited;
+    const r = JSON.parse(out || "{}") as { action?: string; ms?: number };
+    expect(r.action).toBe("deny");
+    expect(r.ms!).toBeLessThan(1000);
   });
 });

@@ -92,8 +92,14 @@ export function compileRule(raw: unknown, source: string): Rule {
   const rule: Rule = { id, why: r.why, source, matchers: [] };
   try {
     rule.matchers = (commands as string[]).map((c) => new RegExp(commandRegex(c)));
-    if (r.pattern) rule.matchers.push(toRegExp(r.pattern as string));
-    if (r.unless) rule.unless = toRegExp(r.unless as string);
+    if (r.pattern) {
+      rule.matchers.push(toRegExp(r.pattern as string));
+      rule.pattern = r.pattern as string;
+    }
+    if (r.unless) {
+      rule.unless = toRegExp(r.unless as string);
+      rule.unlessPattern = r.unless as string;
+    }
   } catch (e) {
     throw new RuleError(`rule '${id}': ${(e as Error).message}`);
   }
@@ -208,11 +214,34 @@ function describe(group: Group, rules: Rule[], out: string[], asksAck = false): 
   }
 }
 
+/**
+ * The longest text (`checkedText`, in UTF-16 code units) the rules are run on. A rule can take
+ * time that grows with the square of the length or faster; above this a command is stopped
+ * unchecked. Agents send long content as quoted heredocs, whose bodies `checkedText` drops.
+ */
+export const MAX_CHECKED = 32 * 1024;
+
+function tooLong(length: number): string {
+  return (
+    `thinktwice: this command was stopped. It is too long to check: ${length} characters, ` +
+    `the limit is ${MAX_CHECKED} (32 KiB). It was not checked against any rule, and an acknowledgement does not lift this stop.\n\n` +
+    "Write long content to a file first, in a command of its own; the body of a quoted heredoc is not checked:\n\n" +
+    "    cat > FILE <<'EOF'\n    ...\n    EOF\n\n" +
+    "Then run a shorter command that uses the file, or split the command into shorter ones."
+  );
+}
+
 /** Decide about one command. `assess` asks a handler; rules alone decide whether it is asked. */
 export async function evaluate(command: string, config: Config, context: Context, assess: Assess): Promise<Decision> {
   const acks = parseAcks(command);
   const text = checkedText(command);
   const d: Decision = { action: "allow", hits: [], acked: [], verdicts: {}, reason: "" };
+  if (text.length > MAX_CHECKED) {
+    // the safe side: no rule is run on it, no handler asked, no acknowledgement counts
+    d.action = "deny";
+    d.reason = tooLong(text.length);
+    return d;
+  }
   d.hits = config.rules.filter((r) => matches(r, text));
   if (d.hits.length === 0) return d;
 
@@ -295,6 +324,170 @@ export async function evaluate(command: string, config: Config, context: Context
     d.reason = out.join("\n");
   }
   return d;
+}
+
+// slowPatterns: a small scanner over the source of a `pattern` or `unless`. It finds the
+// shapes that make a backtracking regex take quadratic or exponential time. A warning, not
+// a proof: it misses some slow patterns and names some that are fast.
+
+interface Item {
+  /** A single-character pattern: a literal, `.`, an escape such as `\w`, a class `[...]`. */
+  atom?: string;
+  /** A group, as its alternatives. */
+  branches?: Item[][];
+  /** `*`, `+` or `{n,}`, lazy or not. */
+  unbounded: boolean;
+  /** May match no text: `*`, `?`, `{0,…}`, an anchor, `\b` or a lookaround. */
+  empty?: boolean;
+  /** `$`. */
+  end?: boolean;
+}
+
+const QUANTIFIER = /(?:[*+?]|\{\d+(,\d*)?\})\??/y;
+const ESCAPE = /\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|c[A-Za-z]|k<[^>]*>|\d+|[\s\S])/y;
+const CLASS = /\[\^?(?:[^\]\\]|\\[\s\S])*\]/y;
+const GROUP_START = /\((?:\?(?::|=|!|<=|<!|<[A-Za-z_$][\w$]*>))?/y;
+
+function sticky(rx: RegExp, src: string, i: number): string {
+  rx.lastIndex = i;
+  return rx.exec(src)![0];
+}
+
+/** The alternatives of a regex source (from `RegExp.source`, so valid). */
+function parsePattern(src: string): Item[][] {
+  let i = 0;
+  const alternatives = (): Item[][] => {
+    const branches: Item[][] = [[]];
+    while (i < src.length && src[i] !== ")") {
+      const seq = branches.at(-1)!;
+      const c = src[i]!;
+      QUANTIFIER.lastIndex = i;
+      const q = QUANTIFIER.exec(src);
+      if (c === "|") {
+        branches.push([]);
+        i++;
+      } else if (q) {
+        i += q[0].length;
+        const last = seq.at(-1);
+        if (last && (c === "*" || c === "+" || q[1] === ",")) last.unbounded = true;
+        if (last && (c === "*" || c === "?" || /^\{0[,}]/.test(q[0]))) last.empty = true;
+      } else if (c === "(") {
+        const start = sticky(GROUP_START, src, i);
+        i += start.length;
+        const around = /^\(\?(?:=|!|<=|<!)$/.test(start);
+        seq.push({ branches: alternatives(), unbounded: false, ...(around ? { empty: true } : {}) });
+        i++; // the ")"
+      } else if (c === "[") {
+        const cls = sticky(CLASS, src, i);
+        seq.push({ atom: cls, unbounded: false });
+        i += cls.length;
+      } else if (c === "\\") {
+        const esc = sticky(ESCAPE, src, i);
+        // a back reference stands for text of any length; \b and \B for no text
+        const atom = /^\\(?:\d|k|[bB])/.test(esc) && esc !== "\\0" ? undefined : esc;
+        seq.push({ ...(atom ? { atom } : {}), unbounded: false, ...(/^\\[bB]$/.test(esc) ? { empty: true } : {}) });
+        i += esc.length;
+      } else {
+        seq.push(c === "^" || c === "$" ? { unbounded: false, empty: true, ...(c === "$" ? { end: true } : {}) } : { atom: c, unbounded: false });
+        i++;
+      }
+    }
+    return branches;
+  };
+  return alternatives();
+}
+
+// Two atoms overlap when one character matches both; tried on ASCII and a few others.
+const SAMPLE = [...Array.from({ length: 128 }, (_, n) => String.fromCharCode(n)), "\u00a0", "\u00e9", "\u2028", "\u2029", "\u20ac"];
+
+function overlap(a: string, b: string, flags: string): boolean {
+  try {
+    const ra = new RegExp(`^(?:${a})$`, flags);
+    const rb = new RegExp(`^(?:${b})$`, flags);
+    return SAMPLE.some((ch) => ra.test(ch) && rb.test(ch));
+  } catch {
+    return false;
+  }
+}
+
+function hasUnbounded(branches: Item[][]): boolean {
+  return branches.some((seq) => seq.some((it) => it.unbounded || (it.branches !== undefined && hasUnbounded(it.branches))));
+}
+
+/** What makes the pattern slow, or undefined. */
+function findSlow(branches: Item[][], flags: string, top = true): string | undefined {
+  for (const seq of branches) {
+    for (let k = 0; k < seq.length; k++) {
+      const it = seq[k]!;
+      if (it.branches) {
+        if (it.unbounded && hasUnbounded(it.branches)) return "a repeat inside a repeat";
+        if (it.unbounded) {
+          const firsts = it.branches.map((b) => b[0]?.atom);
+          for (let x = 0; x < firsts.length; x++) {
+            for (let y = x + 1; y < firsts.length; y++) {
+              const [fx, fy] = [firsts[x], firsts[y]];
+              if (fx !== undefined && fy !== undefined && overlap(fx, fy, flags)) {
+                return "a repeated choice whose branches can start alike";
+              }
+            }
+          }
+        }
+        const inner = findSlow(it.branches, flags, false);
+        if (inner) return inner;
+      }
+      const a = single(it);
+      if (!a.unbounded || a.atom === undefined) continue;
+      // the next repeats over the same characters, past those that may match nothing
+      for (let j = k + 1; j < seq.length; j++) {
+        const b = single(seq[j]!);
+        if (b.unbounded && b.atom !== undefined && overlap(a.atom, b.atom, flags) && !(top && reachesEnd(seq, j, b.atom, flags))) {
+          return "two repeats in a row that can match the same characters";
+        }
+        if (!b.empty) break;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** A group of one branch of one element counts as that element: `(\S+)` as `\S+`. */
+function single(it: Item): Item {
+  const only = it.branches?.length === 1 && it.branches[0]!.length === 1 ? single(it.branches[0]![0]!) : undefined;
+  if (only === undefined) return it;
+  return { ...only, unbounded: only.unbounded || it.unbounded, empty: only.empty === true || it.empty === true };
+}
+
+/**
+ * The repeat at `j` ends its top-level branch: nothing follows, or only `$`, and the repeat always
+ * reaches that `$` (`.*$` with the m or s flag). Nothing after it can fail, so nothing backtracks into it.
+ */
+function reachesEnd(seq: Item[], j: number, atom: string, flags: string): boolean {
+  const rest = seq.slice(j + 1);
+  if (rest.length === 0) return true;
+  if (rest.length > 1 || !rest[0]!.end) return false;
+  const rx = new RegExp(`^(?:${atom})$`, flags);
+  const lineBreak = (ch: string) => ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029";
+  return SAMPLE.every((ch) => rx.test(ch) || (lineBreak(ch) && flags.includes("m")));
+}
+
+/**
+ * The rule's own `pattern` and `unless` that may take quadratic or exponential time: a repeat
+ * inside a repeat (`(a+)+`), a repeated choice whose branches start alike (`(a|aa)+`), two
+ * repeats in a row over the same characters (`.*.*`). The regexes made from `commands` are not looked at.
+ */
+export function slowPatterns(rule: Rule): string[] {
+  const out: string[] = [];
+  for (const [key, src] of [["pattern", rule.pattern], ["unless", rule.unlessPattern]] as const) {
+    if (src === undefined) continue;
+    const rx = toRegExp(src);
+    const why = findSlow(parsePattern(rx.source), rx.flags);
+    if (why === undefined) continue;
+    out.push(
+      `[${rule.id}] pattern may run in quadratic or exponential time: ${src}${key === "unless" ? " (in 'unless')" : ""}: ${why}. ` +
+        "Bound each repeat, e.g. {0,256} in place of * or +, and let no two repeats match the same characters.",
+    );
+  }
+  return out;
 }
 
 /** Check every rule against its own examples; returns the failures. */

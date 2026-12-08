@@ -361,3 +361,56 @@ describe("a session started in a subfolder", () => {
     expect(r.json!.hookSpecificOutput.permissionDecisionReason).toContain("[zfs-destroy]");
   });
 });
+
+// k30: a command over the length limit is stopped at the hook, unchecked.
+describe("length limit at the hook (k30)", () => {
+  const LIMIT = 32 * 1024;
+  const sized = (n: number) => "echo " + "a".repeat(n - 5);
+
+  test("a command over the limit is denied with the way out, and logged", async () => {
+    const { ctx, env } = project();
+    const r = await hook(claudeCode, claudeInput(sized(LIMIT + 1)), env);
+    expect(r.json!.hookSpecificOutput.permissionDecision).toBe("deny");
+    const reason = r.json!.hookSpecificOutput.permissionDecisionReason!;
+    expect(reason).toStartWith("thinktwice: this command was stopped.");
+    expect(reason).toContain(String(LIMIT + 1));
+    expect(reason).toContain("cat > FILE <<'EOF'");
+    expect(logEntries(ctx)).toMatchObject([{ event: "denied" }]);
+  });
+
+  test("a command at the limit still passes", async () => {
+    const { env } = project();
+    expect((await hook(claudeCode, claudeInput(sized(LIMIT)), env)).stdout).toBe("");
+  });
+
+  test("an acknowledgement does not lift it, and a handler is not asked", async () => {
+    const { env } = project([{ ...RULES[1], action: "damage" }], { handlers: { damage: { type: "http", url: "https://judge.example/a" } } });
+    let called = 0;
+    const counting: Assess = async () => {
+      called++;
+      return { decision: "allow", reason: "x" } satisfies Verdict;
+    };
+    const command = "# ack:reboot the user approved the restart of this host\n" + sized(LIMIT + 1) + "; reboot";
+    const r = await hook(claudeCode, claudeInput(command), env, counting);
+    expect(r.json!.hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(called).toBe(0);
+  });
+
+  test("a safe heredoc of 1 MiB passes", async () => {
+    const { env } = project();
+    const command = `cat > big.txt <<'EOF'\n${"x".repeat(1024 * 1024 - 100)}\nEOF`;
+    expect((await hook(claudeCode, claudeInput(command), env)).stdout).toBe("");
+  });
+
+  test("Codex gets the same refusal", async () => {
+    const { ctx, env } = project();
+    const r = await hook(codex, codexInput(sized(LIMIT + 1), ctx.project), env);
+    expect(r.json!.hookSpecificOutput.permissionDecision).toBe("deny");
+  });
+
+  test("without any configuration the hook stays silent, whatever the length", async () => {
+    const ctx = context();
+    const env = { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project };
+    expect(await hook(claudeCode, claudeInput(sized(LIMIT + 1)), env)).toEqual({ code: 0, stdout: "", json: undefined, stderr: "" });
+  });
+});

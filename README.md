@@ -287,6 +287,58 @@ acknowledgement.
 git push origin v1.0
 ```
 
+### Long commands and slow patterns
+
+The hook waits for the rules; its `timeout` in `hooks/hooks.json` is 600 seconds, set for the
+first install of the runtime. What Claude Code does with a command whose hook ran out of time
+is not yet observed with thinktwice.
+
+**The length limit.** The text the rules see (the command without its leading `# ack:` lines
+and the dropped heredoc bodies, above) may be at most 32 KiB: 32768 characters (UTF-16 code
+units). In 47,563 Bash commands from one user's Claude Code sessions on Linux, the checked text was 238
+characters long at the median, 3,180 at the 99th percentile and 8,422 at the 99.9th; the
+longest, 27,786, was a heredoc inside a command substitution, and none was over the limit
+(Codex sessions not measured). A command over the limit is stopped unchecked: no
+rule runs on it, no handler is asked, and an acknowledgement does not lift the stop. The
+refusal names the length and the limit, and the way out: write the content to a file first
+with a `cat > FILE <<'EOF'` sent as a command of its own (its body is not checked, so it does
+not count), then run a shorter command that uses the file, or split the command. The limit
+applies only when a configuration is loaded; without one the hook decides nothing.
+
+The limit keeps patterns whose time grows somewhat faster than the text short of the
+timeout; it does not protect from a slow pattern. Measured with Bun 1.4.5 (JavaScriptCore)
+on Linux x64, on a text of `a`s that does not match: `.*.*x` takes 1.1 s on 1 KiB and 7.4 s on
+2 KiB, `\S+\S+x` 382 s on 8 KiB, so such a rule holds the hook up to its timeout far below the
+limit. `(a+)+$` takes about 1 to 1.7 s from 26 characters on, at any length, and then
+JavaScriptCore gives up and reports no match: as a `pattern` the rule misses the command, as an
+`unless` the rule applies.
+
+**The warning.** `thinktwice rules` and `selftest` therefore name the shapes that cause this
+in a rule's own `pattern` and `unless` (the regexes made from `commands` are built for it and
+are not looked at), and both then exit 1:
+
+- a repeat inside a repeat: `(a+)+$`, `(\w+\s?)*$`, `(.*)*x`, `(x+x+)+y`
+- a repeated choice whose branches can start with the same character: `(a|aa)+$`
+- two repeats in a row that can match the same character: `.*.*x`, `\S+\S+x`, also with
+  something between them that may match nothing (`\S+\s*\S+x`) or with one of them in a
+  group of its own (`(\S+)(\S+)x`)
+
+A repeat that ends the pattern (or one of its top-level `|` branches) is not named as the
+second of two: nothing after it can fail, so `rm\s+-rf\s+.*` is fine. Followed by a `$`, it is
+left out only when it always reaches that `$`: `.*` with the `m` or `s` flag, as in
+`(?m)^\s*rm\s+.*$`. `a+a+$` is named; it takes 7.5 s on 2 KiB.
+
+```
+! [slow] pattern may run in quadratic or exponential time: (a+)+$: a repeat inside a repeat. Bound each repeat, e.g. {0,256} in place of * or +, and let no two repeats match the same characters.
+```
+
+The way out: drop a repeat that is repeated again (`a+` for `(a+)+`), bound a repeated group
+(the starter rules write an option list as `(\s+-\S+){0,16}`), keep neighbouring repeats apart
+(`\s+\S+` is fine, `\S+\S+` is not) and bound the rest (`[^\n]{0,256}` for `.*`). Bounding alone is not enough for two neighbours
+that match the same characters: `[^\n]{0,256}[^\n]{0,256}x` still takes 9 s on 32 KiB. The
+check is a small scan of the regex source, a warning and not a proof: it misses some slow
+patterns and names some fast ones, and it never names a bounded repeat.
+
 ## Handlers
 
 A handler is asked what a command could damage. It gets the command and the matching rules,
@@ -444,7 +496,9 @@ thinktwice help | --help | -h             this list (no or another word: the lis
 - `rules` lists the files read, every rule with its action, the handlers, and lines starting
   with `!` for what cannot work: an action that names no handler, every key a rule does
   not know, `_comment` and `$comment` included (`! [id] unknown key 'actoin'`, a typo; the
-  rule applies without it), and each broken file that was skipped, with its cause (exit 1).
+  rule applies without it), each pattern that may run in quadratic or exponential time (see
+  "Long commands and slow patterns"; exit 1), and each broken file that was skipped, with its
+  cause (exit 1).
 - `selftest` runs every rule's `examples` and reports the problems `rules` marks with `!`; it
   exits 1 on either and names the rules without a `hit` example.
 - `init` copies `examples/thinktwice.json` into the project's `.claude/` or, with `--user`,

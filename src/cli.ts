@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { ConfigError, claudeDir, configFiles, findProject, homeOf, loadConfig, logPath, problems } from "./config.ts";
-import { evaluate, selftest, stripAcks } from "./core.ts";
+import { evaluate, selftest, slowPatterns, stripAcks } from "./core.ts";
 import { assess } from "./handlers.ts";
 import type { Assess, Context, Env, LoadedConfig } from "./types.ts";
 import { VERSION } from "./version.ts";
@@ -52,6 +52,11 @@ function load(ctx: Context): LoadedConfig {
   return config;
 }
 
+/** One `!` line per pattern that may run in quadratic or exponential time. */
+function slowLines(config: LoadedConfig): string[] {
+  return config.rules.flatMap(slowPatterns).map((w) => `! ${w}`);
+}
+
 /** One `!` line per skipped file, as `problems` are shown. */
 function brokenLines(config: LoadedConfig): string[] {
   return config.broken.map((b) => `! ${b.path}: ${b.error} (file skipped, none of its rules apply)`);
@@ -88,8 +93,9 @@ function rules(io: Io): number {
     io.out(`# handler ${name}: ${h.type} ${h.url ?? h.server ?? command ?? ""}${h.type === "mcp" ? ` tool ${h.tool}` : ""}`);
   }
   for (const p of problems(config)) io.out(`! ${p}`);
-  for (const line of brokenLines(config)) io.out(line);
-  return config.broken.length > 0 ? 1 : 0;
+  const slow = slowLines(config);
+  for (const line of [...slow, ...brokenLines(config)]) io.out(line);
+  return config.broken.length > 0 || slow.length > 0 ? 1 : 0;
 }
 
 function test(io: Io): number {
@@ -100,8 +106,9 @@ function test(io: Io): number {
   io.out(errors.join("\n") || `thinktwice: ${config.rules.length} rules, all examples hold${skipped}`);
   const without = config.rules.filter((r) => !r.examples?.hit?.length).map((r) => r.id);
   if (without.length > 0) io.out(`no 'hit' example: ${without.join(", ")}`);
-  for (const line of brokenLines(config)) io.out(line);
-  return errors.length > 0 || config.broken.length > 0 ? 1 : 0;
+  const slow = slowLines(config);
+  for (const line of [...slow, ...brokenLines(config)]) io.out(line);
+  return errors.length > 0 || slow.length > 0 || config.broken.length > 0 ? 1 : 0;
 }
 
 function init(args: string[], io: Io): number {

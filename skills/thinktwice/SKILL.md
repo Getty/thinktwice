@@ -62,6 +62,22 @@ resend. An `ask` cannot be acknowledged: an `# ack:` line does not replace the
 confirmation. Under Codex an `ask` arrives as a refusal: the user runs the command
 themselves.
 
+**`It is too long to check`** (over 32 KiB of checked text)
+
+No rule looked at the command, and an ack does not lift the stop. Usually long content is
+written into the command itself. Write it to a file first, as a command of its own whose
+heredoc body is not checked:
+
+```sh
+cat > notes.md <<'EOF'
+...
+EOF
+```
+
+Then run a shorter command that uses the file, or split the command into shorter ones. Do
+not shorten it by hiding what it does (a variable, `eval`, an encoded string): that gets
+around every rule.
+
 **`Assessment (<handler>): unavailable (…)`**: the handler failed; its `onError` chose the
 outcome. Report the failure to the user if it repeats.
 
@@ -106,6 +122,13 @@ something to look at first:
   stops on a rule word in it. Writing a file in one command and running it in another are
   two commands, each checked on its own.
 - `miss` examples: the harmless commands that look alike (`git pushd`, `cat reboot.log`).
+- Bound every repeat in a `pattern` or `unless`: `[^\n]{0,256}` for `.*`, `(\s+-\S+){0,16}`
+  for an option list. A repeat inside a repeat (`(a+)+`, `(\w+\s?)*`), a repeated choice
+  whose branches start alike (`(a|aa)+`) or two neighbouring repeats over the same
+  characters (`.*.*`, `\S+\S+`) can hold the hook for minutes or make the rule miss;
+  `rules` and `selftest` warn about them (`pattern may run in quadratic or exponential
+  time`, exit 1). The warning is a scan of the source, not a proof: rewrite a pattern until
+  it is gone, and keep neighbouring repeats apart even when they are bounded.
 
 ## Writing a handler
 

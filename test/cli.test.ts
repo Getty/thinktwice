@@ -299,3 +299,57 @@ describe("run from a subfolder of a git repository", () => {
     expect(r.out).toStartWith("deny  (rules: zfs-destroy)");
   });
 });
+
+// k30: selftest and rules warn about patterns of quadratic or exponential run time.
+describe("slow patterns (k30)", () => {
+  const rule = (pattern: string, extra: Record<string, unknown> = {}) => ({
+    id: "slow",
+    pattern,
+    why: "a rule for the test",
+    examples: { hit: ["a$"], miss: ["b"] },
+    ...extra,
+  });
+
+  test("selftest and rules print one `!` line per pattern, with the way out, and exit 1", async () => {
+    const ctx = withRules([rule("(a+)+$", { examples: { hit: ["aa"], miss: ["b"] } })]);
+    for (const sub of ["selftest", "rules"]) {
+      const r = await cli([sub], ctx);
+      expect(r.code).toBe(1);
+      const lines = `${r.out}\n${r.err}`.split("\n").filter((l) => l.includes("quadratic or exponential"));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/^!? ?\[slow\] pattern may run in quadratic or exponential time: /);
+      expect(lines[0]).toContain("(a+)+$");
+      expect(lines[0]).toContain("{0,256}");
+    }
+  });
+
+  test("the `unless` is checked too", async () => {
+    const ctx = withRules([{ id: "u", pattern: "reboot", unless: "(\\w+\\s?)*$", why: "a rule for the test" }]);
+    const r = await cli(["selftest"], ctx);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("[u] pattern may run in quadratic or exponential time");
+  });
+
+  test("a bounded repeat is fine", async () => {
+    const ctx = withRules([rule("(\\w{1,20}\\s?){0,8}x", { examples: { hit: ["ab x"] } })]);
+    expect((await cli(["selftest"], ctx)).code).toBe(0);
+  });
+
+  test("the starter rules and `commands` rules give no warning", async () => {
+    const r = await cli(["selftest"], context(), { THINKTWICE_CONFIG: EXAMPLES });
+    expect(r.code).toBe(0);
+    expect(`${r.out}${r.err}`).not.toContain("quadratic");
+    const ctx = withRules([{ id: "c", commands: ["git push", "docker compose down"], why: "a rule for the test", examples: { hit: ["git push"] } }]);
+    expect((await cli(["selftest"], ctx)).code).toBe(0);
+    const rules = await cli(["rules"], withRules());
+    expect(`${rules.out}${rules.err}`).not.toContain("quadratic");
+  });
+
+  test("`init` writes starter rules that selftest passes without a warning", async () => {
+    const ctx = context();
+    await cli(["init"], ctx);
+    const r = await cli(["selftest"], ctx);
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("quadratic");
+  });
+});

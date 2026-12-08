@@ -36,7 +36,7 @@
     },
     {
       "id": "host-power",
-      "pattern": "(?m)(^|[;&|('\"]\\s*|\\bssh(\\s+-\\S+(\\s+[^\\s-]\\S*)??)*?\\s+\\S+\\s+|\\bsudo\\s+(-\\S+\\s+)*)((/usr)?/s?bin/)?(reboot|poweroff|halt)\\b(?![.-])|\\bshutdown\\s+(-[rhP]|now)|\\bsystemctl\\s+(reboot|poweroff|halt|kexec)\\b",
+      "pattern": "(?m)(^|[;&|('\"]\\s*|\\bssh(\\s+-\\S+(\\s+[^\\s-]\\S*)??){0,16}?\\s+\\S+\\s+|\\bsudo\\s+(-\\S+\\s+){0,16})((/usr)?/s?bin/)?(reboot|poweroff|halt)\\b(?![.-])|\\bshutdown\\s+(-[rhP]|now)|\\bsystemctl\\s+(reboot|poweroff|halt|kexec)\\b",
       "why": "Restarts or powers off a host, with every service on it.",
       "check": "Which host? What runs there, and who expects it to be up?",
       "examples": {

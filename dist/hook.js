@@ -866,10 +866,14 @@ function compileRule(raw, source) {
   const rule = { id, why: r.why, source, matchers: [] };
   try {
     rule.matchers = commands.map((c) => new RegExp(commandRegex(c)));
-    if (r.pattern)
+    if (r.pattern) {
       rule.matchers.push(toRegExp(r.pattern));
-    if (r.unless)
+      rule.pattern = r.pattern;
+    }
+    if (r.unless) {
       rule.unless = toRegExp(r.unless);
+      rule.unlessPattern = r.unless;
+    }
   } catch (e) {
     throw new RuleError(`rule '${id}': ${e.message}`);
   }
@@ -962,10 +966,27 @@ function describe3(group, rules, out, asksAck = false) {
     out.push("   Cannot be acknowledged. If it really has to happen, the user runs the command themselves (`! <command>`).");
   }
 }
+var MAX_CHECKED = 32 * 1024;
+function tooLong(length) {
+  return `thinktwice: this command was stopped. It is too long to check: ${length} characters, ` + `the limit is ${MAX_CHECKED} (32 KiB). It was not checked against any rule, and an acknowledgement does not lift this stop.
+
+` + `Write long content to a file first, in a command of its own; the body of a quoted heredoc is not checked:
+
+` + `    cat > FILE <<'EOF'
+    ...
+    EOF
+
+` + "Then run a shorter command that uses the file, or split the command into shorter ones.";
+}
 async function evaluate(command, config, context, assess) {
   const acks = parseAcks(command);
   const text = checkedText(command);
   const d = { action: "allow", hits: [], acked: [], verdicts: {}, reason: "" };
+  if (text.length > MAX_CHECKED) {
+    d.action = "deny";
+    d.reason = tooLong(text.length);
+    return d;
+  }
   d.hits = config.rules.filter((r) => matches(r, text));
   if (d.hits.length === 0)
     return d;
@@ -1051,6 +1072,137 @@ Missing: an acknowledgement. It needs the user's approval of this action, given 
 `);
   }
   return d;
+}
+var QUANTIFIER = /(?:[*+?]|\{\d+(,\d*)?\})\??/y;
+var ESCAPE = /\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|c[A-Za-z]|k<[^>]*>|\d+|[\s\S])/y;
+var CLASS = /\[\^?(?:[^\]\\]|\\[\s\S])*\]/y;
+var GROUP_START = /\((?:\?(?::|=|!|<=|<!|<[A-Za-z_$][\w$]*>))?/y;
+function sticky(rx, src, i) {
+  rx.lastIndex = i;
+  return rx.exec(src)[0];
+}
+function parsePattern(src) {
+  let i = 0;
+  const alternatives = () => {
+    const branches = [[]];
+    while (i < src.length && src[i] !== ")") {
+      const seq = branches.at(-1);
+      const c = src[i];
+      QUANTIFIER.lastIndex = i;
+      const q = QUANTIFIER.exec(src);
+      if (c === "|") {
+        branches.push([]);
+        i++;
+      } else if (q) {
+        i += q[0].length;
+        const last = seq.at(-1);
+        if (last && (c === "*" || c === "+" || q[1] === ","))
+          last.unbounded = true;
+        if (last && (c === "*" || c === "?" || /^\{0[,}]/.test(q[0])))
+          last.empty = true;
+      } else if (c === "(") {
+        const start = sticky(GROUP_START, src, i);
+        i += start.length;
+        const around = /^\(\?(?:=|!|<=|<!)$/.test(start);
+        seq.push({ branches: alternatives(), unbounded: false, ...around ? { empty: true } : {} });
+        i++;
+      } else if (c === "[") {
+        const cls = sticky(CLASS, src, i);
+        seq.push({ atom: cls, unbounded: false });
+        i += cls.length;
+      } else if (c === "\\") {
+        const esc = sticky(ESCAPE, src, i);
+        const atom = /^\\(?:\d|k|[bB])/.test(esc) && esc !== "\\0" ? undefined : esc;
+        seq.push({ ...atom ? { atom } : {}, unbounded: false, .../^\\[bB]$/.test(esc) ? { empty: true } : {} });
+        i += esc.length;
+      } else {
+        seq.push(c === "^" || c === "$" ? { unbounded: false, empty: true, ...c === "$" ? { end: true } : {} } : { atom: c, unbounded: false });
+        i++;
+      }
+    }
+    return branches;
+  };
+  return alternatives();
+}
+var SAMPLE = [...Array.from({ length: 128 }, (_, n) => String.fromCharCode(n)), "\xA0", "\xE9", "\u2028", "\u2029", "\u20AC"];
+function overlap(a, b, flags) {
+  try {
+    const ra = new RegExp(`^(?:${a})$`, flags);
+    const rb = new RegExp(`^(?:${b})$`, flags);
+    return SAMPLE.some((ch) => ra.test(ch) && rb.test(ch));
+  } catch {
+    return false;
+  }
+}
+function hasUnbounded(branches) {
+  return branches.some((seq) => seq.some((it) => it.unbounded || it.branches !== undefined && hasUnbounded(it.branches)));
+}
+function findSlow(branches, flags, top = true) {
+  for (const seq of branches) {
+    for (let k = 0;k < seq.length; k++) {
+      const it = seq[k];
+      if (it.branches) {
+        if (it.unbounded && hasUnbounded(it.branches))
+          return "a repeat inside a repeat";
+        if (it.unbounded) {
+          const firsts = it.branches.map((b) => b[0]?.atom);
+          for (let x = 0;x < firsts.length; x++) {
+            for (let y = x + 1;y < firsts.length; y++) {
+              const [fx, fy] = [firsts[x], firsts[y]];
+              if (fx !== undefined && fy !== undefined && overlap(fx, fy, flags)) {
+                return "a repeated choice whose branches can start alike";
+              }
+            }
+          }
+        }
+        const inner = findSlow(it.branches, flags, false);
+        if (inner)
+          return inner;
+      }
+      const a = single(it);
+      if (!a.unbounded || a.atom === undefined)
+        continue;
+      for (let j = k + 1;j < seq.length; j++) {
+        const b = single(seq[j]);
+        if (b.unbounded && b.atom !== undefined && overlap(a.atom, b.atom, flags) && !(top && reachesEnd(seq, j, b.atom, flags))) {
+          return "two repeats in a row that can match the same characters";
+        }
+        if (!b.empty)
+          break;
+      }
+    }
+  }
+  return;
+}
+function single(it) {
+  const only = it.branches?.length === 1 && it.branches[0].length === 1 ? single(it.branches[0][0]) : undefined;
+  if (only === undefined)
+    return it;
+  return { ...only, unbounded: only.unbounded || it.unbounded, empty: only.empty === true || it.empty === true };
+}
+function reachesEnd(seq, j, atom, flags) {
+  const rest = seq.slice(j + 1);
+  if (rest.length === 0)
+    return true;
+  if (rest.length > 1 || !rest[0].end)
+    return false;
+  const rx = new RegExp(`^(?:${atom})$`, flags);
+  const lineBreak = (ch) => ch === `
+` || ch === "\r" || ch === "\u2028" || ch === "\u2029";
+  return SAMPLE.every((ch) => rx.test(ch) || lineBreak(ch) && flags.includes("m"));
+}
+function slowPatterns(rule) {
+  const out = [];
+  for (const [key, src] of [["pattern", rule.pattern], ["unless", rule.unlessPattern]]) {
+    if (src === undefined)
+      continue;
+    const rx = toRegExp(src);
+    const why = findSlow(parsePattern(rx.source), rx.flags);
+    if (why === undefined)
+      continue;
+    out.push(`[${rule.id}] pattern may run in quadratic or exponential time: ${src}${key === "unless" ? " (in 'unless')" : ""}: ${why}. ` + "Bound each repeat, e.g. {0,256} in place of * or +, and let no two repeats match the same characters.");
+  }
+  return out;
 }
 function selftest(rules) {
   const errors = [];

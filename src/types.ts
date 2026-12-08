@@ -16,6 +16,9 @@ export interface Rule {
   source: string;
   matchers: RegExp[];
   unless?: RegExp;
+  /** `pattern` and `unless` as written in the file, for the warning of `slowPatterns`. */
+  pattern?: string;
+  unlessPattern?: string;
   /** Keys of the rule's object that thinktwice does not know (a typo such as 'actoin'). */
   unknown?: string[];
 }
