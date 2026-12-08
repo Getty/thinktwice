@@ -40,8 +40,10 @@ Source: `CLAUDE.md`, `package.json` `scripts`. Run it with the Bun the starter p
 
 - `dist/hook.js` and `dist/cli.js` are committed and rebuilt with every change under
   `src/`. `test/entry.test.ts` tests the committed `dist/`: build before testing it.
-- `test/entry.test.ts` uses the runtime in `GETTY_HOME` or `~/.getty`; it is skipped on
-  Windows. Tests and live runs use a temporary `HOME`, `GETTY_HOME`, `CODEX_HOME`, never
+- `test/entry.test.ts` uses the runtime in `GETTY_HOME` or `~/.getty`: through
+  `getty-bun.sh` on Linux and macOS, through `getty-bun.cmd` under cmd.exe, PowerShell 5.1 and
+  pwsh on Windows (CI job `windows`); `.github/scripts/hook-line.ts` runs the exact line of
+  `hooks/hooks.json` in CI. Tests and live runs use a temporary `HOME`, `GETTY_HOME`, `CODEX_HOME`, never
   the real `~/.claude`, `~/.getty` or `~/.codex`.
 - Temporary directories live under one `thinktwice-test-*` root that `test/lib/setup.ts`
   removes after the run; a new test uses it instead of its own temp dir.

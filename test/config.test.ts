@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 
-import { ConfigError, checkUrl, compileHandler, configFiles, expandEnv, findProject, loadConfig, problems } from "../src/config.ts";
+import { ConfigError, checkUrl, compileHandler, configFiles, expandEnv, findProject, loadConfig, problems, stateDir } from "../src/config.ts";
 import { RULES, assertNoGitAbove, context, tree, writeConfig } from "./lib/helper.ts";
 
 describe("loadConfig", () => {
@@ -323,5 +323,22 @@ describe("configFiles", () => {
     expect(files.filter((f) => f === join(home, ".claude", "thinktwice.json"))).toHaveLength(1);
     expect(new Set(files).size).toBe(files.length);
     expect(loadConfig(ctx)!.sources).toHaveLength(1);
+  });
+});
+
+describe("stateDir", () => {
+  const home = join("h", "user");
+  test("THINKTWICE_STATE wins on every platform", () => {
+    expect(stateDir({ home, env: { THINKTWICE_STATE: "s", LOCALAPPDATA: "l", XDG_STATE_HOME: "x" } })).toBe("s");
+  });
+
+  test.skipIf(process.platform === "win32")("elsewhere: XDG_STATE_HOME, else ~/.local/state; LOCALAPPDATA is ignored", () => {
+    expect(stateDir({ home, env: { XDG_STATE_HOME: "x", LOCALAPPDATA: "l" } })).toBe(join("x", "thinktwice"));
+    expect(stateDir({ home, env: { LOCALAPPDATA: "l" } })).toBe(join(home, ".local", "state", "thinktwice"));
+  });
+
+  test.skipIf(process.platform !== "win32")("Windows: LOCALAPPDATA\\thinktwice, else the same fallback as elsewhere (Windows only)", () => {
+    expect(stateDir({ home, env: { LOCALAPPDATA: "C:\\L", XDG_STATE_HOME: "x" } })).toBe(join("C:\\L", "thinktwice"));
+    expect(stateDir({ home, env: {} })).toBe(join(home, ".local", "state", "thinktwice"));
   });
 });

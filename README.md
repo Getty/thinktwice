@@ -126,6 +126,16 @@ Not yet run: macOS, Windows, Codex, an interactive session (for every action, no
 permission prompt of an `ask` rule), the permission modes `auto` and `dontAsk`, the plugin
 installed from a marketplace, and an `http` handler against a real endpoint.
 
+The CI (`.github/workflows/ci.yml`) runs the check on Linux and macOS, and there also the
+hook line of `hooks/hooks.json`, exactly as written, under `sh` and `bash`
+(`.github/scripts/hook-line.ts`): `rm -rf /` must be denied, the recorded command must
+pass, and exit code 2 must come through. A smaller Windows job installs Bun through
+`getty-bun.cmd` under Windows PowerShell 5.1, runs the typecheck and the tests on the
+committed `dist/`, and runs the same script under Windows PowerShell 5.1, PowerShell 7 and
+Git Bash, the shells Claude Code may run the hook line in there. Neither the hook-line
+step on Linux and macOS nor the Windows job has run in CI yet; the script has run locally
+on Linux under `sh` (dash) and `bash`.
+
 ## Configuration
 
 | File | Scope |

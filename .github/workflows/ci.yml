@@ -86,6 +86,11 @@ jobs:
         # On the rebuilt dist/, which the next step holds equal to the committed one.
         run: '"$BUN" test ./test/'
 
+      - name: The hook line under sh and bash
+        # Exactly the line of hooks/hooks.json through the polyglot (dash re-runs it under
+        # bash where /bin/sh is dash); details in the script.
+        run: '"$BUN" .github/scripts/hook-line.ts'
+
       - name: dist/ is the build of src/
         run: |
           changed=$(git status --porcelain --untracked-files=all -- dist/)
@@ -123,3 +128,84 @@ jobs:
         # gettyBun is checked against requirement.schema.json of the skill getty-bun-integration
         # that the step before rendered at that ref.
         run: sh .github/scripts/check-pins.sh
+
+  windows:
+    # The Windows side, small (k13): the starter through the polyglot getty-bun.cmd under
+    # Windows PowerShell 5.1, frozen install, typecheck, the suite on the committed dist/,
+    # and the hook line of hooks/hooks.json under every hook shell Claude Code may use there.
+    # No rebuild and no dist/ comparison: the check job holds dist/ to src/; whether the
+    # build is byte for byte the same on Windows is not checked.
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tools
+        run: |
+          uname -a
+          git --version
+          bash --version | head -n 1
+          powershell -NoLogo -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()'
+          pwsh -NoLogo -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()'
+
+      - name: LF checkout
+        # .gitattributes keeps LF whatever core.autocrlf says: a CRLF polyglot fails under
+        # bash with exit 2, which Claude Code reads as a blocking hook.
+        # grep exits 1 only when it read every file and found no CR; 0 (a CR) and 2 (a file
+        # missing, an empty glob) both fail.
+        run: |
+          rc=0
+          grep -l $'\r' bootstrap/getty-bun.cmd bootstrap/getty-bun.sh bootstrap/getty-bun.ps1 hooks/hooks.json dist/*.js || rc=$?
+          if [ "$rc" -ne 1 ]; then
+            echo "CR bytes in the checkout, or a file missing (grep exit $rc)" >&2
+            exit 1
+          fi
+
+      - name: Cache the Bun slot
+        # Keyed on the PowerShell starter, whose pin block holds the Bun version and its
+        # hashes. ~ is the user profile, where getty-bun.ps1 keeps .getty without GETTY_HOME;
+        # the next step fails if the slot lies elsewhere.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.getty/runtimes
+          key: getty-bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/getty-bun.ps1') }}
+
+      - name: Bun from the starter (getty-bun.cmd under Windows PowerShell 5.1)
+        shell: powershell
+        # Continue: the runner's 'stop' could turn the starter's stderr lines into errors;
+        # every exit code is checked by hand.
+        run: |
+          $ErrorActionPreference = 'Continue'
+          . .\bootstrap\getty-bun.cmd ensure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $json = (. .\bootstrap\getty-bun.cmd status) -join "`n"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $json
+          $status = $json | ConvertFrom-Json
+          if ($status.state -ne 'ready') { throw "state is $($status.state), not ready" }
+          $cached = Join-Path $env:USERPROFILE '.getty\runtimes\'
+          if (-not $status.slot.StartsWith($cached, [StringComparison]::OrdinalIgnoreCase)) { throw "slot $($status.slot) is not under $cached" }
+          $bun = Join-Path $status.slot 'bin\bun.exe'
+          & $bun --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "BUN=$($bun.Replace('\', '/'))`n")
+
+      - name: Install
+        run: '"$BUN" install --frozen-lockfile'
+
+      - name: Typecheck
+        run: '"$BUN" run typecheck'
+
+      - name: Test
+        # On the committed dist/.
+        run: '"$BUN" test ./test/'
+
+      - name: The hook line under Windows PowerShell 5.1, PowerShell 7 and Git Bash
+        # Exactly the line of hooks/hooks.json, `rm -rf /` on stdin: deny; details in the script.
+        run: '"$BUN" .github/scripts/hook-line.ts'
