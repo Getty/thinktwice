@@ -1,0 +1,32 @@
+---
+claimed_at: 2026-12-10T04:59:48Z
+claimed_by: thinktwice-release-manager
+class: standard
+completed: 2026-12-10T04:59:54Z
+created: 2026-12-08T06:58:21Z
+id: 31
+priority: low
+started: 2026-12-10T03:43:54Z
+status: done
+tags:
+- core
+- live
+title: 'commands: hinten fehlt der Punkt in der Wortgrenze (./wipe.sh trifft ./wipe.sh.bak)'
+updated: 2026-12-10T04:59:54Z
+---
+
+Live-Gegenlauf 2026-12-08 (k17): commands ['./wipe.sh'] trifft 'ls ./wipe.sh.bak'. src/core.ts:44 commandRegex: vorne (?<![\w.-]), hinten nur (?![\w-]). Vorschlag: hinten ebenfalls (?![\w.-]); dann trifft 'git push.' am Satzende eines Commit-Texts nicht mehr (eher gewollt). Test zuerst.
+
+2026-12-10 Großauftrag consumer-0.3.3 (Hub, Zusatz thinktwice: Karte abarbeiten). Schritt 1: roter Test (thinktwice-test-writer), dann Fix (thinktwice-worker).
+
+Step 1 red tests (test-writer), Linux x64: test/core.test.ts describe 'commands': 'k31 leaves ...' (git push.something, git push., git push.sh, git push.., ./git push.bak) and 'commands [./wipe.sh]' (not ls ./wipe.sh.bak / ./wipe.sh. / .shx / .sh-old, still ./wipe.sh and ;-terminated, deny/allow through evaluate); guards 'k31 still matches' (git push; ) && x, end of line, newline) pass today. Red: commandRegex trailing lookahead is (?![\\w-]) without the dot. Accepted consequence pinned by the test: a sentence dot ('... then git push.') no longer matches.
+
+Schritt 2: Fix (thinktwice-worker).
+
+2026-12-10 03:57 Step 2 fix done (not committed), Linux x64: src/core.ts commandRegex trailing lookahead (?![\w.-]). README 'commands' row and skills/thinktwice name the boundary (./wipe.sh does not find ./wipe.sh.bak; a sentence dot after git push no longer matches). k31 tests green; full check green (692/16/0).
+
+Review: READY, Linux x64; sechs Tests fallen, wenn der Punkt wieder fehlt.
+
+Schritt: Commit (thinktwice-release-manager).
+
+Committed 7ccd53e (src/, tests, README, skill, dist/, Changes), version 0.11.1 stamped in a1e15ed. Check Linux x64 in temporary homes: typecheck, 981 pass / 16 skip (Windows) / 0 fail, build byte-identical. macOS/Windows not run.
