@@ -37,8 +37,9 @@ export function log(event: string, ctx: Context, d: Decision, command: string): 
 }
 
 /**
- * What the user (every call) and the agent (in the reason of a refusal) learn about
- * skipped files. An interactive `ask` on Claude Code shows its reason to the user.
+ * What the user (every call) and the agent (in the reason of a refusal, otherwise as added
+ * context, `CONTEXT_NOTE` after it) learn about skipped files. An interactive `ask` on
+ * Claude Code shows its reason to the user.
  */
 export function brokenNotice(broken: BrokenFile[]): string | undefined {
   if (broken.length === 0) return undefined;
@@ -50,6 +51,11 @@ export function brokenNotice(broken: BrokenFile[]): string | undefined {
     `Fix the ${one ? "file" : "files"}; \`thinktwice rules\` shows the problem.`
   );
 }
+
+/** What the agent reads after the notice when the command goes on (k37). */
+export const CONTEXT_NOTE =
+  "That fix is the user's: tell the user about it; do not change thinktwice's configuration files " +
+  "unless the user asks you to (a task about that file counts).";
 
 /** The handler, with the call to HTTPS and MCP handlers replaceable for tests. */
 export function makeHandler(assess: Assess = callHandler): HookHandler {
@@ -73,10 +79,10 @@ export function makeHandler(assess: Assess = callHandler): HookHandler {
       ...(text(native.permission_mode) ? { permissionMode: text(native.permission_mode)! } : {}),
     };
     // A broken file is skipped and the valid ones still apply; the user is told on
-    // every call (notify-user), the agent only in the reason of a refusal, since the
-    // SDK has no PreToolUse placement for context: a deny, an ask on Codex (a deny
-    // there) or an ask refused in -p. An interactive ask on Claude Code puts the reason
-    // in the user's permission prompt. With THINKTWICE_ON_FAILURE=closed loadConfig
+    // every call (notify-user). The agent is told in the reason of a refusal (a deny, an
+    // ask on Codex, which is a deny there), and otherwise through add-context next to the
+    // call's result (k37): a command let through, and an ask on Claude Code, whose reason
+    // goes to the user's permission prompt. With THINKTWICE_ON_FAILURE=closed loadConfig
     // throws instead, and the entry's failure policy refuses the command.
     const config = loadConfig(ctx);
     if (config === undefined) return { kind: "no-decision" };
@@ -84,10 +90,19 @@ export function makeHandler(assess: Assess = callHandler): HookHandler {
     const told = (effect: HookEffect): HookEffect | HookEffect[] =>
       notice === undefined ? effect : [{ kind: "notify-user", text: notice }, effect];
     const why = (reason: string): string => (notice === undefined ? reason : `${reason}\n\n${notice}`);
+    // the notice, the agent's copy too: for a command that goes on (no-decision, an ask)
+    const toldBoth = (effect?: HookEffect): HookEffect | HookEffect[] =>
+      notice === undefined
+        ? (effect ?? { kind: "no-decision" })
+        : [
+            { kind: "notify-user", text: notice },
+            ...(effect ? [effect] : []),
+            { kind: "add-context", text: `${notice}\n${CONTEXT_NOTE}`, audience: "model", placement: "tool-result" },
+          ];
     const d = await evaluate(command, config, ctx, assess);
 
     if (d.action === "deny") {
-      log("denied", ctx, d, command);
+      log(d.blocked ? "blocked" : "denied", ctx, d, command);
       return told({ kind: "tool-permission", decision: "deny", reason: why(d.reason) });
     }
     if (d.action === "ask") {
@@ -97,12 +112,12 @@ export function makeHandler(assess: Assess = callHandler): HookHandler {
         const reason = d.reason + "\n\nThis host cannot ask the user from a hook: the user runs the command themselves.";
         return told({ kind: "tool-permission", decision: "deny", reason: why(reason) });
       }
-      return told({ kind: "tool-permission", decision: "ask", reason: why(d.reason) });
+      return toldBoth({ kind: "tool-permission", decision: "ask", reason: why(d.reason) });
     }
     if (d.acked.length > 0) log("acked", ctx, d, command);
     else if (d.hits.length > 0) log("allowed", ctx, d, command);
-    // no-decision goes with no other effect: the notice stands alone
-    return notice === undefined ? { kind: "no-decision" } : { kind: "notify-user", text: notice };
+    // no-decision goes with no other effect: the notice and its context stand alone
+    return toldBoth();
   };
 }
 

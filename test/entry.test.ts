@@ -127,8 +127,14 @@ function cases(launch: Launch, cli: (args: string[]) => string[], cliName: strin
     const path = writeConfig(ctx, "{broken");
     const open = await hook("claude-code", claude("ls"), { THINKTWICE_CONFIG: path });
     expect([open.code, open.stderr]).toEqual([0, ""]);
-    const notice = JSON.parse(open.stdout) as { systemMessage: string; hookSpecificOutput?: unknown };
-    expect(Object.keys(notice)).toEqual(["systemMessage"]);
+    // k37: the agent gets the notice too, as additionalContext. This test runs the committed dist/:
+    // it fails when dist/hook.js was not rebuilt from src/handler.ts.
+    const notice = JSON.parse(open.stdout) as { systemMessage: string; hookSpecificOutput?: { hookEventName: string; additionalContext?: string; permissionDecision?: string } };
+    expect(Object.keys(notice).sort()).toEqual(["hookSpecificOutput", "systemMessage"]);
+    expect(notice.hookSpecificOutput!.hookEventName).toBe("PreToolUse");
+    expect(notice.hookSpecificOutput!.permissionDecision).toBeUndefined();
+    expect(notice.hookSpecificOutput!.additionalContext).toStartWith(notice.systemMessage);
+    expect(notice.hookSpecificOutput!.additionalContext).toMatch(/unless the user asks/i);
     expect(notice.systemMessage).toContain(path);
     expect(notice.systemMessage).toMatch(/skipped/i);
     expect(notice.systemMessage).toMatch(/fix/i);

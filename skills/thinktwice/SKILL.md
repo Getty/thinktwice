@@ -44,6 +44,9 @@ from a handler, an `Assessment`. Then act by the marker:
    ask. Never write an ack to get past the rule: "needed for the task", "the user asked me
    to fix it", "retrying" or a reason you did not verify is getting around it.
 
+When the refusal also names an `ask` rule ("the user will still be asked"), the
+acknowledged command goes to the user's confirmation next (below).
+
 **`⛔ … Cannot be acknowledged`** (action `block`, or a handler that answered `deny`)
 
 The command does not run from the agent. Tell the user what you wanted to run and why;
@@ -110,17 +113,21 @@ something to look at first:
 ```
 
 - Prefer `commands` (whole words, options allowed between them: `kubectl delete` finds
-  `kubectl -n prod delete`) over a `pattern`. A `pattern` is a JavaScript regex; flags only
-  as a leading `(?i)`, `(?m)`, `(?s)`. In JSON every backslash is doubled.
+  `kubectl -n prod delete`; `./wipe.sh` does not find `./wipe.sh.bak`) over a `pattern`.
+  A `pattern` is a JavaScript regex; flags only as a leading `(?i)`, `(?m)`, `(?s)`. In
+  JSON every backslash is doubled.
 - `unless` excuses a match. `action`: `ack`, `block`, `ask` or a handler name; without
-  one, the top-level `action` (the project file's over the user's), `ack` only when
-  neither file sets one.
+  one, the top-level `action` of the last file that sets one (user file, project file,
+  `.claude/thinktwice.local.json`, in that order: a later file's is the default for the
+  rules of the earlier files too), `ack` only when no file sets one.
 - Rules see the command without its leading `# ack:` lines. The body of a quoted
-  `cat`/`tee` heredoc (`cat > notes.md <<'EOF'`, `cat <<'EOF'`) is left out only when the
-  command does nothing else: ack lines and such heredocs only, blank lines allowed. With any
-  other line, every body is checked, so writing a script and running it in the same command
-  stops on a rule word in it. Writing a file in one command and running it in another are
-  two commands, each checked on its own.
+  `cat`/`tee` heredoc (`cat > notes.md <<'EOF'`, `cat <<'EOF' > notes.md`, `cat <<'EOF'`)
+  is left out only when the command does nothing else: ack lines and such heredocs only,
+  blank lines allowed. Device and system paths (`/dev`, `/proc`, `/sys`, any case, also
+  relative), paths starting with `~` but not `~/` (`~user/x`) or with `//`, and paths with
+  `..` are checked whole. With any other line, every body is checked, so writing a script and
+  running it in the same command stops on a rule word in it. Writing a file in one command
+  and running it in another are two commands, each checked on its own.
 - `miss` examples: the harmless commands that look alike (`git pushd`, `cat reboot.log`).
 - Bound every repeat in a `pattern` or `unless`: `[^\n]{0,256}` for `.*`, `(\s+-\S+){0,16}`
   for an option list. A repeat inside a repeat (`(a+)+`, `(\w+\s?)*`), a repeated choice
@@ -179,7 +186,7 @@ Put every case into the rule's `examples` (`hit` and `miss`) and run:
 
 ```sh
 thinktwice selftest                  # every rule against its examples; exit 1 on a failure
-thinktwice rules                     # files read, rules with their action, '!' problems
+thinktwice rules                     # files read, rules with action and file, '!' problems
 ```
 
 `thinktwice check '<cmd>'` prints the decision for one command and `--assess` also calls
@@ -199,12 +206,12 @@ A `getty-bun: ` line (the runtime) or `agent-bun-runtime: ` line (the hook entry
 [references/runtime.md](references/runtime.md).
 
 A broken configuration file does not fail the hook: it is skipped whole and the other
-files still apply. The user gets a notice on every Bash command; you see it only at the
-end of a refusal: a paragraph starting `thinktwice skipped`, one line per broken file with
-its path and cause. A command that runs tells you nothing (Claude Code 2.1.339 in `-p`,
-Linux x64: the notice went to the user only), and the reason of an `ask` in an
-interactive session goes to the user's permission prompt, not to you. The refusal stands
-as it is. Tell the user which file was skipped and why, since
-none of its rules guard until it is fixed; fix it (`thinktwice rules` shows the problem,
-`thinktwice selftest` checks the result) when the user asks or the file is part of your
-task. With `THINKTWICE_ON_FAILURE=closed` the hook fails instead: references/runtime.md.
+files still apply. The user gets a notice on every Bash command. You see it at the end of
+a refusal, and next to the result of a command that runs (or that goes to the user's
+permission prompt on Claude Code), as added context: a paragraph starting `thinktwice
+skipped`, one line per broken file with its path and cause. A refusal stands as it is.
+That fix is the user's: tell the user which file was skipped and why, since none of its
+rules guard until it is fixed; do not change thinktwice's configuration files unless the
+user asks you to (a task about that file counts). `thinktwice rules` shows the problem,
+`thinktwice selftest` checks the fix. With
+`THINKTWICE_ON_FAILURE=closed` the hook fails instead: references/runtime.md.

@@ -14,8 +14,25 @@ var BUILTIN_ACTIONS = ["ack", "block", "ask"];
 var ID_RE = /^[A-Za-z0-9_.-]+$/;
 var RULE_KEYS = ["id", "action", "level", "pattern", "commands", "unless", "why", "check", "examples"];
 var ACK_LINE = /[ \t]*# ack:([A-Za-z0-9_,.-]+)[ \t]+([^ \t\r\n][^\r\n]*)(?:\r?\n|$)/y;
-var FILE = "[\\w./~@%+=,:-]+";
-var SAFE_HEREDOC = new RegExp(`^[ \\t]*(?:cat(?:[ \\t]+>>?[ \\t]*${FILE})?|tee(?:[ \\t]+-a)?(?:[ \\t]+${FILE})?)` + `[ \\t]+<<(-?)[ \\t]*(['"])([A-Za-z_][A-Za-z0-9_]*)\\2$`);
+var FILE = "(?<file>[\\w./~@%+=,:-]+)";
+var WORD_START = `<<(?<dash>-?)[ \\t]*(?<q>['"])(?<word>[A-Za-z_][A-Za-z0-9_]*)\\k<q>`;
+var SAFE_HEREDOC = [
+  new RegExp(`^[ \\t]*cat(?:[ \\t]+>>?[ \\t]*${FILE})?[ \\t]+${WORD_START}$`),
+  new RegExp(`^[ \\t]*tee(?:[ \\t]+-a)?(?:[ \\t]+${FILE})?[ \\t]+${WORD_START}$`),
+  new RegExp(`^[ \\t]*cat[ \\t]+${WORD_START}[ \\t]+>>?[ \\t]*${FILE}$`)
+];
+function unsafeFile(file) {
+  if (file.startsWith("~") && !file.startsWith("~/") || file.startsWith("//"))
+    return true;
+  let first;
+  for (const seg of file.split("/")) {
+    if (seg === "..")
+      return true;
+    if (first === undefined && seg !== "" && seg !== ".")
+      first = seg.toLowerCase();
+  }
+  return first === "dev" || first === "proc" || first === "sys";
+}
 var GAP = "(?:\\s+-\\S+(?:\\s+[^\\s-]\\S*)??)*?\\s+";
 
 class RuleError extends Error {
@@ -25,7 +42,7 @@ function commandRegex(phrase) {
   if (words.length === 0)
     throw new RuleError("empty entry in 'commands'");
   const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return "(?<![\\w.-])" + escaped.join(GAP) + "(?![\\w-])";
+  return "(?<![\\w.-])" + escaped.join(GAP) + "(?![\\w.-])";
 }
 function toRegExp(source) {
   let flags = "";
@@ -135,12 +152,12 @@ function stripHeredocs(command) {
       out.push(line);
       continue;
     }
-    const m = SAFE_HEREDOC.exec(line);
-    if (!m)
+    const g = SAFE_HEREDOC.map((rx) => rx.exec(line)?.groups).find((x) => x !== undefined);
+    if (!g || g.file !== undefined && unsafeFile(g.file))
       return command;
-    const tabs = m[1] === "-";
+    const tabs = g.dash === "-";
     let end = i + 1;
-    while (end < lines.length && (tabs ? lines[end].replace(/^\t+/, "") : lines[end]) !== m[3])
+    while (end < lines.length && (tabs ? lines[end].replace(/^\t+/, "") : lines[end]) !== g.word)
       end++;
     if (end === lines.length)
       return command;
@@ -193,7 +210,7 @@ function tooLong(length) {
 async function evaluate(command, config, context, assess) {
   const acks = parseAcks(command);
   const text = checkedText(command);
-  const d = { action: "allow", hits: [], acked: [], verdicts: {}, reason: "" };
+  const d = { action: "allow", hits: [], acked: [], verdicts: {}, reason: "", blocked: false };
   if (config.rules.length > 0 && text.length > MAX_CHECKED) {
     d.action = "deny";
     d.reason = tooLong(text.length);
@@ -249,6 +266,7 @@ async function evaluate(command, config, context, assess) {
   const blocked = groups.some((g) => g.kind === "block");
   if (pending.length > 0 || blocked) {
     d.action = "deny";
+    d.blocked = blocked;
     const out = [`thinktwice: this command was stopped.${blocked ? "" : " Think first, then acknowledge."}`];
     for (const g of groups) {
       if (g.kind === "block")
@@ -258,6 +276,13 @@ async function evaluate(command, config, context, assess) {
         if (rules.length > 0)
           describe(g, rules, out, !blocked);
       }
+    }
+    const asks = blocked ? [] : groups.filter((g) => g.kind === "ask");
+    if (asks.length > 0) {
+      out.push(`
+After the acknowledgement, the user will still be asked to confirm this command, for:`);
+      for (const g of asks)
+        describe(g, g.rules, out);
     }
     if (short.length > 0 && !blocked) {
       out.push(`
@@ -690,7 +715,7 @@ function restoreUserEnv(env) {
   return out;
 }
 // src/version.ts
-var VERSION = "0.11.0";
+var VERSION = "0.11.1";
 
 // src/mcp.ts
 var PROTOCOL = "2025-06-18";
@@ -1271,7 +1296,7 @@ function rules(io) {
     io.out(`# ${src}`);
   const width = Math.max(4, ...config.rules.map((r) => r.id.length));
   for (const r of config.rules) {
-    io.out(`${r.id.padEnd(width)}  ${(r.action ?? config.defaultAction).padEnd(8)}  ${r.why}`);
+    io.out(`${r.id.padEnd(width)}  ${(r.action ?? config.defaultAction).padEnd(8)}  ${r.why}  (from ${r.source})`);
   }
   for (const [name, h] of Object.entries(config.handlers)) {
     const command = Array.isArray(h.command) ? h.command.join(" ") : h.command;

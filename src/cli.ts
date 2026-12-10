@@ -86,7 +86,7 @@ function rules(io: Io): number {
   for (const src of config.sources) io.out(`# ${src}`);
   const width = Math.max(4, ...config.rules.map((r) => r.id.length));
   for (const r of config.rules) {
-    io.out(`${r.id.padEnd(width)}  ${(r.action ?? config.defaultAction).padEnd(8)}  ${r.why}`);
+    io.out(`${r.id.padEnd(width)}  ${(r.action ?? config.defaultAction).padEnd(8)}  ${r.why}  (from ${r.source})`);
   }
   for (const [name, h] of Object.entries(config.handlers)) {
     const command = Array.isArray(h.command) ? h.command.join(" ") : h.command;

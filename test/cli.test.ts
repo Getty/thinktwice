@@ -150,12 +150,30 @@ describe("rules", () => {
       `# ${user}`,
       `# ${project}`,
       `# ${local}`,
-      "zfs-destroy  ack       Deletes data for good.",
-      "rm-rf-root   block     Deletes the root file system.",
-      "reboot       nobody    Interrupts services.",
+      `zfs-destroy  ack       Deletes data for good.  (from ${user})`,
+      `rm-rf-root   block     Deletes the root file system.  (from ${project})`,
+      `reboot       nobody    Interrupts services.  (from ${project})`,
       "# handler judge: mcp local tool assess",
       "! [reboot] action 'nobody' is neither ack, block, ask nor a configured handler",
     ]);
+  });
+});
+
+// k26, the form is the test writer's choice (the card names none): each rule line ends in
+// `  (from <path>)`, the file the rule that applies comes from.
+describe("rules: where a rule comes from (k26)", () => {
+  test("a rule replaced by the local file shows the local file, the others their own", async () => {
+    const ctx = context();
+    const user = writeConfig(ctx, { rules: [RULES[0], RULES[1]] }, "user");
+    const project = writeConfig(ctx, { rules: [RULES[2]] });
+    const local = writeConfig(ctx, { rules: [{ ...RULES[1], why: "Replaced locally." }] }, "local");
+    const lines = (await cli(["rules"], ctx)).out.split("\n");
+    const of = (id: string) => lines.find((l) => l.startsWith(`${id} `))!;
+    expect(of("zfs-destroy")).toEndWith(`  (from ${user})`);
+    expect(of("rm-rf-root")).toEndWith(`  (from ${project})`);
+    expect(of("reboot")).toContain("Replaced locally.");
+    expect(of("reboot")).toEndWith(`  (from ${local})`);
+    expect(of("reboot")).not.toContain(user);
   });
 });
 
@@ -246,6 +264,21 @@ describe("log", () => {
       "    reboot 2",
     ]);
     expect((await cli(["log", "-n", "1"], ctx)).out).toBe(all.out.split("\n").slice(2).join("\n"));
+  });
+
+  // k26: a refusal by a block rule is told apart from a missing acknowledgement. The choice (the
+  // card names none): the event is `blocked` instead of `denied`; `denied` stays for the rest.
+  test("a `blocked` event is shown as it is, an old `denied` line still reads", async () => {
+    const ctx = context();
+    const entry = (n: number, event: string, rules: string[]) =>
+      JSON.stringify({ ts: `2026-12-01T10:00:0${n}.000Z`, event, rules, acks: {}, command: `cmd ${n}` });
+    writeFileSync(ctx.env.THINKTWICE_LOG!, [entry(1, "denied", ["reboot"]), entry(2, "blocked", ["rm-rf-root"])].join("\n") + "\n");
+    expect((await cli(["log"], ctx)).out.split("\n")).toEqual([
+      "2026-12-01T10:00:01.000Z  denied   reboot",
+      "    cmd 1",
+      "2026-12-01T10:00:02.000Z  blocked  rm-rf-root",
+      "    cmd 2",
+    ]);
   });
 
   // k20: the command shows its first line (after the ack lines), not the last, and says how many lines follow.

@@ -61,6 +61,26 @@ function notice(r: { stdout: string }): Output {
   return JSON.parse(r.stdout) as Output;
 }
 
+/**
+ * k37: a broken file and the command let through: the user gets the notice (systemMessage), the agent
+ * gets it too (hookSpecificOutput.additionalContext, an `add-context` effect), followed by one sentence:
+ * tell the user, and do not change thinktwice's configuration files unless the user asks for it.
+ */
+function expectContext(out: Output, path: string): void {
+  expect(Object.keys(out).sort()).toEqual(["hookSpecificOutput", "systemMessage"]);
+  const specific = out.hookSpecificOutput!;
+  expect(specific.hookEventName).toBe("PreToolUse");
+  expect(specific.permissionDecision).toBeUndefined();
+  const text = specific.additionalContext!;
+  expect(text).toBeDefined();
+  expect(text).toContain(path);
+  expect(text).toStartWith(out.systemMessage!);
+  const sentence = text.slice(out.systemMessage!.length);
+  expect(sentence).toMatch(/tell the user/i);
+  expect(sentence).toMatch(/(not|never) (change|edit|modify|touch|rewrite)/i);
+  expect(sentence).toMatch(/unless the user asks/i);
+}
+
 /** A project with the test rules; Claude Code names it in CLAUDE_PROJECT_DIR. */
 function project(raw: unknown[] = RULES, extra: Record<string, unknown> = {}): { ctx: Context; env: Env } {
   const ctx = context();
@@ -102,6 +122,26 @@ describe("Claude Code", () => {
       cwd: RECORDED.cwd,
       command: "ssh root@nas 'zfs destroy tank/old'",
     });
+  });
+
+  // k26 (the test writer's choice, see test/cli.test.ts): `blocked` for a refusal by a block rule or
+  // by a handler's deny, `denied` for a missing acknowledgement (and the length limit).
+  test("k26: a block rule is logged as `blocked`, a missing acknowledgement as `denied`", async () => {
+    const { ctx, env } = project();
+    const blocked = await hook(claudeCode, claudeInput("rm -rf /"), env);
+    expect(blocked.json!.hookSpecificOutput.permissionDecision).toBe("deny");
+    await hook(claudeCode, claudeInput("reboot"), env);
+    expect(logEntries(ctx)).toMatchObject([{ event: "blocked" }, { event: "denied", rules: ["reboot"] }]);
+  });
+
+  test("k26: a block beside an unacknowledged ack rule is `blocked`; a handler's deny is `blocked`", async () => {
+    const { ctx, env } = project([{ ...RULES[1], action: "damage" }, RULES[2]], { handlers: { damage: { type: "http", url: "https://judge.example/a" } } });
+    const deny: Assess = async () => ({ decision: "deny", reason: "production" }) satisfies Verdict;
+    await hook(claudeCode, claudeInput("reboot"), env, deny);
+    const ackRule = project([RULES[0], RULES[2]]);
+    await hook(claudeCode, claudeInput("zfs destroy x; rm -rf /"), ackRule.env);
+    expect(logEntries(ctx)).toMatchObject([{ event: "blocked", rules: ["reboot"] }]);
+    expect(logEntries(ackRule.ctx)).toMatchObject([{ event: "blocked" }]);
   });
 
   test("an acknowledged command runs, and the acknowledgement is logged", async () => {
@@ -176,7 +216,7 @@ describe("Claude Code", () => {
     expect(r.code).toBe(0);
     expect(r.stderr).toBe("");
     const out = notice(r);
-    expect(Object.keys(out)).toEqual(["systemMessage"]);
+    expectContext(out, path);
     expect(out.systemMessage).toContain(path);
     expect(out.systemMessage).toContain("needs a 'why'");
     expect(out.systemMessage).toMatch(/skipped/i);
@@ -227,7 +267,7 @@ describe("Claude Code", () => {
     const path = writeConfig(ctx, "{broken");
     const command = "# ack:zfs-destroy the user approved deleting tank/old\nzfs destroy tank/old";
     const out = notice(await hook(claudeCode, claudeInput(command), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project }));
-    expect(Object.keys(out)).toEqual(["systemMessage"]);
+    expectContext(out, path);
     expect(out.systemMessage).toContain(path);
   });
 
@@ -235,7 +275,7 @@ describe("Claude Code", () => {
     const ctx = context();
     const path = writeConfig(ctx, { rules: [RULES[1], { id: "x" }] });
     const out = notice(await hook(claudeCode, claudeInput("reboot"), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project }));
-    expect(Object.keys(out)).toEqual(["systemMessage"]);
+    expectContext(out, path);
     expect(out.systemMessage).toContain(path);
   });
 
@@ -278,7 +318,7 @@ describe("Codex", () => {
     const r = await hook(codex, codexInput("ls", ctx.project), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project });
     expect(r.code).toBe(0);
     const out = notice(r);
-    expect(Object.keys(out)).toEqual(["systemMessage"]);
+    expectContext(out, path);
     expect(out.systemMessage).toContain(path);
     expect(out.systemMessage).toContain("needs a 'why'");
     expect(out.systemMessage).toMatch(/skipped/i);
@@ -301,6 +341,137 @@ describe("Codex", () => {
     const { ctx, env } = project();
     const patch = { ...codexInput("*** Begin Patch\nreboot\n*** End Patch", ctx.project), tool_name: "apply_patch" };
     expect((await hook(codex, patch, env)).stdout).toBe("");
+  });
+});
+
+// k37: the agent learns of a broken file too when the command is let through: the handler returns an
+// `add-context` effect (audience "model", placement "tool-result") beside `notify-user`.
+describe("a broken file: add-context for the agent (k37)", () => {
+  /** The effects the real handler returns, and what the codec wrote. */
+  async function effects(codec: HookCodec, input: unknown, env: Env, assess: Assess = never) {
+    const inner = makeHandler(assess);
+    let got: unknown;
+    const bytes = new TextEncoder().encode(JSON.stringify(input));
+    const out: Uint8Array[] = [];
+    await main({
+      codec,
+      handler: async (a) => (got = await inner(a)),
+      stdin: new ReadableStream({
+        start(c) {
+          c.enqueue(bytes);
+          c.close();
+        },
+      }),
+      stdout: (b) => out.push(b),
+      stderr: () => {},
+      env,
+      cwd: "/",
+    });
+    const list = (Array.isArray(got) ? got : [got]) as { kind: string; [k: string]: unknown }[];
+    const stdout = Buffer.concat(out).toString("utf8");
+    return { list, json: (stdout ? JSON.parse(stdout) : undefined) as Output | undefined };
+  }
+  const kinds = (list: { kind: string }[]) => list.map((e) => e.kind).sort();
+
+  /** A valid user file (rules, a handler that may allow) and a broken project file. */
+  function brokenWith(rules: unknown[], handlers: Record<string, unknown> = {}) {
+    const ctx = context();
+    writeConfig(ctx, { rules, handlers }, "user");
+    const path = writeConfig(ctx, "{broken");
+    return { ctx, path, env: { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project } };
+  }
+  const damage = { damage: { type: "http", url: "https://judge.example/a", mayAllow: true } };
+  const allow: Assess = async () => ({ decision: "allow", reason: "a test VM" }) satisfies Verdict;
+
+  test("no rule hit: the handler returns notify-user and add-context, the notice first in the context", async () => {
+    const { env, path } = brokenWith([RULES[1]]);
+    const { list, json } = await effects(claudeCode, claudeInput("ls"), env);
+    expect(kinds(list)).toEqual(["add-context", "notify-user"]);
+    const add = list.find((e) => e.kind === "add-context")!;
+    const notify = list.find((e) => e.kind === "notify-user")!;
+    expect(add).toMatchObject({ audience: "model", placement: "tool-result" });
+    expect(String(add.text)).toStartWith(String(notify.text));
+    expect(String(add.text)).toContain(path);
+    expectContext(json!, path);
+  });
+
+  test("an acknowledged hit: the same two effects", async () => {
+    const { env, path } = brokenWith([RULES[0]]);
+    const command = "# ack:zfs-destroy the user approved deleting tank/old\nzfs destroy tank/old";
+    const { list, json } = await effects(claudeCode, claudeInput(command), env);
+    expect(kinds(list)).toEqual(["add-context", "notify-user"]);
+    expectContext(json!, path);
+  });
+
+  test("a hit a handler allows: the same two effects", async () => {
+    const { env, path, ctx } = brokenWith([{ ...RULES[1], action: "damage" }], damage);
+    const { list, json } = await effects(claudeCode, claudeInput("reboot"), env, allow);
+    expect(kinds(list)).toEqual(["add-context", "notify-user"]);
+    expectContext(json!, path);
+    expect(logEntries(ctx)).toMatchObject([{ event: "allowed" }]);
+  });
+
+  test("deny: the notice stays in the reason, no add-context (it would say it twice)", async () => {
+    const { env, path } = brokenWith([RULES[1]]);
+    const { list, json } = await effects(claudeCode, claudeInput("reboot"), env);
+    expect(kinds(list)).toEqual(["notify-user", "tool-permission"]);
+    expect(json!.hookSpecificOutput!.permissionDecision).toBe("deny");
+    expect(json!.hookSpecificOutput!.permissionDecisionReason).toContain(path);
+    expect(json!.hookSpecificOutput!.additionalContext).toBeUndefined();
+    expect(json!.systemMessage).toContain(path);
+  });
+
+  test("ask on Claude Code: add-context as well, the reason goes to the user's prompt", async () => {
+    const { env, path } = brokenWith([{ ...RULES[1], action: "ask" }]);
+    const { list, json } = await effects(claudeCode, claudeInput("reboot"), env);
+    expect(kinds(list)).toEqual(["add-context", "notify-user", "tool-permission"]);
+    const specific = json!.hookSpecificOutput!;
+    expect(specific.permissionDecision).toBe("ask");
+    expect(specific.permissionDecisionReason).toContain(path);
+    expect(specific.additionalContext).toStartWith(json!.systemMessage!);
+    expect(specific.additionalContext).toMatch(/unless the user asks/i);
+  });
+
+  test("Codex: no rule hit gives add-context in hookSpecificOutput beside systemMessage", async () => {
+    const { env, path, ctx } = brokenWith([RULES[1]]);
+    const { list, json } = await effects(codex, codexInput("ls", ctx.project), env);
+    expect(kinds(list)).toEqual(["add-context", "notify-user"]);
+    expectContext(json!, path);
+  });
+
+  test("Codex: an ask is a deny already, so no add-context", async () => {
+    const { env, path, ctx } = brokenWith([{ ...RULES[1], action: "ask" }]);
+    const { list, json } = await effects(codex, codexInput("reboot", ctx.project), env);
+    expect(kinds(list)).toEqual(["notify-user", "tool-permission"]);
+    expect(json!.hookSpecificOutput!.permissionDecision).toBe("deny");
+    expect(json!.hookSpecificOutput!.permissionDecisionReason).toContain(path);
+    expect(json!.hookSpecificOutput!.additionalContext).toBeUndefined();
+  });
+
+  test("several broken files: one context text that names every file", async () => {
+    const ctx = context();
+    const a = writeConfig(ctx, "{broken", "user");
+    const b = writeConfig(ctx, "{broken too", "local");
+    const { json } = await effects(claudeCode, claudeInput("ls"), { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.project });
+    const text = json!.hookSpecificOutput!.additionalContext!;
+    expect(text).toContain(a);
+    expect(text).toContain(b);
+  });
+
+  // regression: with no broken file no add-context goes out, anywhere
+  test("no broken file: no add-context for a pass, an ack, a handler allow, a deny, an ask", async () => {
+    const ok = project([RULES[0], RULES[1]]);
+    expect((await effects(claudeCode, claudeInput("ls"), ok.env)).list).toEqual([{ kind: "no-decision" }]);
+    const acked = "# ack:zfs-destroy the user approved deleting tank/old\nzfs destroy tank/old";
+    expect((await effects(claudeCode, claudeInput(acked), ok.env)).list).toEqual([{ kind: "no-decision" }]);
+    const deny = await effects(claudeCode, claudeInput("reboot"), ok.env);
+    expect(kinds(deny.list)).toEqual(["tool-permission"]);
+    const asking = project([{ ...RULES[1], action: "ask" }]);
+    const ask = await effects(claudeCode, claudeInput("reboot"), asking.env);
+    expect(kinds(ask.list)).toEqual(["tool-permission"]);
+    expect(ask.json!.hookSpecificOutput!.additionalContext).toBeUndefined();
+    const handled = project([{ ...RULES[1], action: "damage" }], { handlers: damage });
+    expect((await effects(claudeCode, claudeInput("reboot"), handled.env, allow)).list).toEqual([{ kind: "no-decision" }]);
   });
 });
 

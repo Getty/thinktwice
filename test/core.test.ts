@@ -101,6 +101,7 @@ describe("refusal texts (k18)", () => {
   const BLOCK = { id: "blk", action: "block", pattern: "MARKB", why: "Never." };
   const ACK = { id: "ak", action: "ack", pattern: "MARKA", why: "Careful." };
   const ASK = { id: "as", action: "ask", pattern: "MARKC", why: "Ask the user." };
+  const ASK_Q = { id: "aq", action: "ask", pattern: "MARKQ", why: "Ask the user first." };
 
   test("a block alone: own header, no acknowledgement wording, still 'Cannot be acknowledged'", async () => {
     const d = await run("echo MARKB", config([BLOCK]));
@@ -109,6 +110,41 @@ describe("refusal texts (k18)", () => {
     expect(d.reason).not.toContain("Think first, then acknowledge");
     expect(d.reason).not.toContain("Missing: an acknowledgement");
     expect(d.reason).toContain("Cannot be acknowledged");
+  });
+
+  // k29: an ask rule beside an unacknowledged ack rule. The refusal asks for the ack, and the user
+  // is asked afterwards: say so now, so the question after the ack is no surprise.
+  test("an ask rule and an unacknowledged ack rule: the refusal names the ask rule and the question that follows", async () => {
+    const d = await run("echo MARKQ MARKA", config([ASK_Q, ACK]));
+    expect(d.action).toBe("deny");
+    expect(d.reason).toContain("[ak]");
+    expect(d.reason).toContain("# ack:ak <reason");
+    expect(d.reason).toContain("[aq]");
+    expect(d.reason).toContain("Ask the user first.");
+    expect(d.reason).toMatch(/still (be )?ask/i);
+  });
+
+  test("k29: the ask rule's id, its why and the 'still asked' sentence are one place, after the ack rule", async () => {
+    const d = await run("echo MARKQ MARKA", config([ASK_Q, ACK]));
+    expect(d.reason.indexOf("[aq]")).toBeGreaterThan(d.reason.indexOf("[ak]"));
+    expect(d.reason.split("[aq]").length).toBe(2);
+  });
+
+  test("k29: an ask rule alone or with a given ack is unchanged: the ask, no ack wording", async () => {
+    const alone = await run("echo MARKQ", config([ASK_Q, ACK]));
+    expect(alone.action).toBe("ask");
+    const acked = await run("# ack:ak the user approved this exact step, checked\necho MARKQ MARKA", config([ASK_Q, ACK]));
+    expect(acked.action).toBe("ask");
+    expect(acked.reason).toContain("needs the user's confirmation");
+  });
+
+  test("k29: a block beside an ask and an ack rule: block text only, the ask rule is not named", async () => {
+    const d = await run("echo MARKB MARKQ MARKA", config([BLOCK, ASK_Q, ACK]));
+    expect(d.action).toBe("deny");
+    expect(d.reason).toContain("[blk]");
+    expect(d.reason).not.toContain("[aq]");
+    expect(d.reason).not.toMatch(/still (be )?ask/i);
+    expect(d.reason).not.toContain("# ack:");
   });
 
   test("a block and an ack rule, no ack given: the block is described, no ack is asked for", async () => {
@@ -338,7 +374,8 @@ describe("heredoc bodies (k14)", () => {
     expect(ran(command)).toContain("destroy rpool/x");
   });
 
-  // The one safe form: the body is dropped, a rule word in it hits nothing. Bash runs none of it.
+  // The safe forms (cat/tee, and k21 cat <<'WORD' > FILE): the body is dropped, a rule word in it hits
+  // nothing. Bash runs none of it.
   const dropped: [string, string][] = [
     ["cat > FILE <<'WORD'", `cat > notes.md <<'EOF'${NL}${D}${NL}reboot${NL}EOF`],
     ["cat >> FILE <<\"WORD\"", `cat >> notes.md <<"EOF"${NL}${D}${NL}EOF`],
@@ -356,6 +393,17 @@ describe("heredoc bodies (k14)", () => {
     ["empty lines after the last WORD line", `cat > a <<'EOF'${NL}${D}${NL}EOF${NL}${NL}${NL}`],
     ["blank-only lines after the last WORD line", `cat > a <<'EOF'${NL}${D}${NL}EOF${NL}  ${NL}\t${NL}${NL} \t ${NL}`],
     ["a trailing blank does not end the body: it ends at the exact WORD", `cat <<'EOF'${NL}${D}${NL}EOF ${NL}${D}${NL}EOF`],
+    // k21: the redirect after the word, the same FILE set. Replaces the k14 line "a redirect after the word:
+    // cat <<'EOF' > f" in `whole`, which pinned the opposite (Getty's go for the extension: the card's brief).
+    ["k21 cat <<'WORD' > FILE", `cat <<'EOF' > notes.md${NL}${D}${NL}EOF`],
+    ["k21 cat <<'WORD' >> FILE", `cat <<'EOF' >> notes.md${NL}${D}${NL}EOF`],
+    ["k21 cat <<\"WORD\" > FILE", `cat <<"EOF" > notes.md${NL}${D}${NL}EOF`],
+    ["k21 cat <<-'WORD' > FILE ends at a tab-indented WORD", `cat <<-'EOF' > notes.md${NL}\t${D}${NL}\tEOF`],
+    ["k21 cat <<-\"WORD\" >> FILE", `cat <<-"EOF" >> notes.md${NL}\t${D}${NL}\tEOF`],
+    ["k21 an indented start line", `  \tcat <<'EOF' > notes.md${NL}${D}${NL}EOF`],
+    ["k21 the whole FILE character set: ./~@%+=,:-", `cat <<'EOF' > ~/dir/a-b_c.d@1%+=,:x${NL}${D}${NL}EOF`],
+    ["k21 an ack line before it", `# ack:reboot the user approved the restart${NL}cat <<'EOF' > notes.md${NL}${D}${NL}EOF`],
+    ["k21 mixed with the old forms, one after the other", `cat <<'EOF' > a${NL}${D}${NL}EOF${NL}cat > b <<'END'${NL}${D}${NL}END${NL}cat <<'X' >> c${NL}${D}${NL}X`],
   ];
   test.each(dropped)("dropped: %s", async (_name, command) => {
     expect(checkedText(command)).not.toContain("destroy");
@@ -483,7 +531,6 @@ describe("heredoc bodies (k14)", () => {
     ["a command before the heredoc: cd x && cat > f <<'EOF'", `cd x && cat > f <<'EOF'${NL}${D}${NL}EOF`, []],
     ["a command after the heredoc on its line: cat <<'EOF' | bash", `cat <<'EOF' | bash${NL}${D}${NL}EOF`, ["destroy rpool/x"]],
     ["a command after the heredoc on its line: cat <<'EOF'; cmd", `cat > f <<'EOF'; ${D}${NL}body${NL}EOF`, ["destroy rpool/x"]],
-    ["a redirect after the word: cat <<'EOF' > f", `cat <<'EOF' > f${NL}${D}${NL}EOF`, []],
     [FILE_SUBST, `cat > $(${D}) <<'EOF'${NL}x${NL}EOF`, ["destroy rpool/x"]],
     ["a FILE with a quote", `cat > 'no tes' <<'EOF'${NL}${D}${NL}EOF`, []],
     ["a here-string", `cat <<<'EOF'${NL}${D}`, ["destroy rpool/x"]],
@@ -519,6 +566,40 @@ describe("heredoc bodies (k14)", () => {
     expect(stripHeredocs(`python3 <<'EOF'${NL}${D}${NL}EOF`)).toBe(`python3 <<'EOF'${NL}${D}${NL}EOF`);
     expect(stripHeredocs(`echo "<<EOF"${NL}${D}`)).toBe(`echo "<<EOF"${NL}${D}`);
     expect(stripHeredocs(`cat <<'EOF'${NL}${D}`)).toBe(`cat <<'EOF'${NL}${D}`);
+  });
+
+  // k21: the redirect after the word is safe only with nothing behind FILE. Anything else on the line
+  // (a second command, a substitution, a quote, another redirect, a pipe, a comment) and the body is
+  // checked whole. tee has no such form: `tee <<'EOF' > f` also writes to stdout and stays as it was.
+  const afterFile: [string, string][] = [
+    ["; another command", `cat <<'EOF' > f; echo x`],
+    ["&& another command", `cat <<'EOF' > f && echo x`],
+    ["|| another command", `cat <<'EOF' > f || echo x`],
+    ["a command substitution as FILE", `cat <<'EOF' > $(echo f)`],
+    ["a backquote as FILE", "cat <<'EOF' > `echo f`"],
+    ["a double-quoted FILE", `cat <<'EOF' > "f"`],
+    ["a single-quoted FILE", `cat <<'EOF' > 'f'`],
+    ["a stderr redirect 2> f", `cat <<'EOF' 2> f`],
+    ["a stderr redirect after the file", `cat <<'EOF' > f 2> g`],
+    ["a pipe to sh", `cat <<'EOF' > f | sh`],
+    ["a pipe straight after the word", `cat <<'EOF' | sh > f`],
+    ["a second redirect", `cat <<'EOF' > f > g`],
+    ["a second append", `cat <<'EOF' > f >> g`],
+    ["a duplicated descriptor", `cat <<'EOF' > f 2>&1`],
+    ["a background &", `cat <<'EOF' > f &`],
+    ["a trailing comment", `cat <<'EOF' > f # note`],
+    ["a further word: cat > f sh", `cat <<'EOF' > f sh`],
+    ["a variable as FILE", `cat <<'EOF' > $HOME/f`],
+    ["no FILE at all", `cat <<'EOF' >`],
+    ["tee <<'WORD' > FILE", `tee <<'EOF' > f`],
+    ["a here-string", `cat <<<'EOF' > f`],
+  ];
+  test.each(afterFile)("k21 checked whole: %s", async (_name, line) => {
+    const command = `${line}${NL}${D}${NL}EOF`;
+    expect(checkedText(command)).toContain("destroy");
+    const d = await run(command);
+    expect(d.hits.map((r) => r.id)).toEqual(["zfs-destroy"]);
+    expect(d.action).toBe("deny");
   });
 
   // The FILE word is a fixed set of characters, [\w./~@%+=,:-]. A name with any other character is
@@ -566,6 +647,84 @@ describe("heredoc bodies (k14)", () => {
   withBash.each(plainFile)("bash runs nothing, plain name: %s", (_name, command) => {
     expect(ran(command)).toEqual([]);
   });
+
+  // k38: bash opens /dev/tcp/HOST/PORT and /dev/udp/... as a socket and the body goes out unchecked;
+  // /proc/sysrq-trigger and /sys/power/state act on the machine. A FILE is checked whole, in every safe
+  // form, if (1) it starts with `~` but not with `~/` (`~user` can be /dev: on Debian `~sys` is /dev;
+  // `~+`, `~-`, a bare `~`), (2) it starts with `//` (UNC under Git Bash), (3) it has a `..` segment
+  // anywhere, or (4) its first segment, after any run of leading `/` and `./` (not after `~/`), is
+  // dev, proc or sys, case-insensitively (macOS is case-insensitive).
+  // Decisions (the coordinator's, pinned here): no exception for /dev/null (checked whole is harmless
+  // there); ~/dev/... stays a safe target (an everyday path, never /dev), also ~/./dev/x ($HOME/dev);
+  // every `..` path is checked whole even without dev (../notes.md): an accepted cost, `..` cannot be
+  // told from a way to /dev.
+  const sensitive = [
+    "/dev/tcp/127.0.0.1/6379", "/dev/udp/127.0.0.1/53", "/dev/null", "/dev/stdout", "/proc/sysrq-trigger",
+    "/sys/power/state", "../../dev/tcp/h/1", "dev/tcp/h/1", "./proc/x", "~/../../dev/tcp/h/1", "proc/sysrq-trigger",
+    "sys/power/state", "a/b/../sys/x", "../notes.md", "a/../b", "~/../x",
+    "~sys/tcp/127.0.0.1/1", "~sys/sda", "~+/proc/sysrq-trigger", "~-/x", "~root/x", "~", "//dev/tcp/h/1",
+    "/./dev/tcp/h/1", "/.//proc/x", "//host/share/x", "/DEV/disk0", "/Proc/x", "Sys/x",
+  ];
+  const forms: [string, (f: string) => string][] = [
+    ["cat > FILE", (f) => `cat > ${f} <<'EOF'`],
+    ["cat >> FILE", (f) => `cat >> ${f} <<"EOF"`],
+    ["tee FILE", (f) => `tee ${f} <<'EOF'`],
+    ["tee -a FILE", (f) => `tee -a ${f} <<'EOF'`],
+    ["cat <<'WORD' > FILE", (f) => `cat <<'EOF' > ${f}`],
+    ["cat <<'WORD' >> FILE", (f) => `cat <<'EOF' >> ${f}`],
+  ];
+  const special: [string, string][] = forms.flatMap(([form, line]) =>
+    sensitive.map((f): [string, string] => [`${form} with ${f}`, `${line(f)}${NL}${D}${NL}EOF`]),
+  );
+  test.each(special)("k38 checked whole, a device or system path: %s", async (_name, command) => {
+    expect(checkedText(command)).toContain("destroy");
+    const d = await run(command);
+    expect(d.hits.map((r) => r.id)).toEqual(["zfs-destroy"]);
+    expect(d.action).toBe("deny");
+  });
+
+  // Stay safe: names that only contain the letters, dev/proc/sys as a later segment or after `~/`,
+  // and dots that are no `..` segment.
+  const lookalikes = [
+    "devnotes.md", "notes/developer.md", "procedure.txt", "system.md", "sysadmin/x", "a/dev.txt", "mydev/x",
+    "./dev-notes/x", "~/notes/proc2", "~/dev/notes.md", "~/dev/thinktwice/notes.md", "notes/dev/x.md",
+    "a/proc/x", "~/sys/x", "a/..b/x", "a/b../x", "./a/.hidden", "~/Dev/x", "~/./dev/x",
+  ];
+  const lookalike: [string, string][] = forms.flatMap(([form, line]) =>
+    lookalikes.map((f): [string, string] => [`${form} with ${f}`, `${line(f)}${NL}${D}${NL}EOF`]),
+  );
+  test.each(lookalike)("k38 still dropped, a name that only contains the letters: %s", async (_name, command) => {
+    expect(checkedText(command)).not.toContain("destroy");
+    const d = await run(command);
+    expect(d.hits).toEqual([]);
+    expect(d.action).toBe("allow");
+  });
+  // A FILE of a million `./` and then x: the classification must stay linear (the first regex took
+  // ~1 s at 1 MiB). No fixed limit on one call, a slow runner would fail it at random: after a
+  // warm-up, the best of three at 1 MiB against the best of three at 256 KiB. Linear grows by 4,
+  // the old quadratic one by 16; the ratio limit 6 sits between. A generous ceiling on top.
+  test("k38 a 1 MiB FILE of ./ repetitions is classified in linear time", () => {
+    const make = (bytes: number) => `cat > ${"./".repeat(bytes / 2)}x <<'EOF'
+zfs destroy rpool/x
+EOF`;
+    const best = (command: string) => {
+      let ms = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const t0 = performance.now();
+        const text = checkedText(command);
+        ms = Math.min(ms, performance.now() - t0);
+        expect(text).not.toContain("destroy");
+      }
+      return ms;
+    };
+    best(make(64 * 1024));
+    const small = best(make(256 * 1024));
+    const large = best(make(1024 * 1024));
+    expect(large).toBeLessThan(1500);
+    expect(large / Math.max(small, 1)).toBeLessThan(6);
+  });
+  // No real-bash twin here: it would open a socket (/dev/tcp) or touch /proc, /sys. The bash facts
+  // (a connection opens, FLUSHALL arrives) were observed in the review of k21 against a local listener.
 });
 
 // k14, beyond Getty's decision (see the card): the strict start line does not see quotes. A line
@@ -863,6 +1022,30 @@ describe("commands", () => {
     "leaves %s alone",
     (cmd) => expect(push.test(cmd)).toBe(false),
   );
+
+  // k31: the trailing boundary excludes `.` like the leading one: a longer file name is no match.
+  // Accepted consequence: a sentence dot ("... then git push.") no longer matches either.
+  test.each(["git push", "git push;", "git push)", "git push && echo x", "echo a; git push", "x | git push\n", "(git push)", "git push origin main"])(
+    "k31 still matches %j",
+    (cmd) => expect(push.test(cmd)).toBe(true),
+  );
+
+  test.each(["git push.something", "git push.", "git push.sh", "git push..", "ls ./git push.bak"])("k31 leaves %j alone", (cmd) =>
+    expect(push.test(cmd)).toBe(false),
+  );
+
+  test("k31 commands ['./wipe.sh'] does not match ./wipe.sh.bak, matches ./wipe.sh", async () => {
+    const wipe = new RegExp(commandRegex("./wipe.sh"));
+    for (const cmd of ["./wipe.sh", "ls ./wipe.sh", "./wipe.sh --all", "sh -c './wipe.sh'", "./wipe.sh;", "cd x && ./wipe.sh"]) {
+      expect(wipe.test(cmd), cmd).toBe(true);
+    }
+    for (const cmd of ["ls ./wipe.sh.bak", "cp ./wipe.sh.bak x", "./wipe.sh.", "./wipe.shx", "./wipe.sh-old"]) {
+      expect(wipe.test(cmd), cmd).toBe(false);
+    }
+    const cfg = config([{ id: "wipe", commands: ["./wipe.sh"], why: "Wipes the disk." }]);
+    expect((await run("ls ./wipe.sh.bak", cfg)).action).toBe("allow");
+    expect((await run("./wipe.sh", cfg)).action).toBe("deny");
+  });
 
   test("options with a value between the words are skipped", () => {
     expect(del.test("kubectl -n prod delete pod web-0")).toBe(true);

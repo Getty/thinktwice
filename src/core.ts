@@ -20,15 +20,44 @@ const RULE_KEYS = ["id", "action", "level", "pattern", "commands", "unless", "wh
 // The reason starts with a non-blank; the line ends at LF, CRLF or the end, so a lone CR
 // (a line break to PowerShell) ends no ack line. `# ack:` is required: no empty match.
 const ACK_LINE = /[ \t]*# ack:([A-Za-z0-9_,.-]+)[ \t]+([^ \t\r\n][^\r\n]*)(?:\r?\n|$)/y;
-// The one heredoc start line whose body is only data, as a whole line:
-//   [indent] cat [> FILE | >> FILE] | tee [-a] [FILE], then <<[-] 'WORD' or "WORD", then the end.
+// The heredoc start lines whose body is only data, each as a whole line:
+//   [indent] cat [> FILE | >> FILE] <<[-] 'WORD' or "WORD", then the end;
+//   [indent] tee [-a] [FILE] <<[-] 'WORD' or "WORD", then the end;
+//   [indent] cat <<[-] 'WORD' or "WORD", then > FILE or >> FILE, then the end (k21).
 // FILE is a plain word from a fixed set of characters: no quote, $, backquote, parenthesis,
 // blank, `#`, `;`, `&`, `|`, `<`, `>` or backslash, so nothing on the line runs or ends early.
-const FILE = "[\\w./~@%+=,:-]+";
-const SAFE_HEREDOC = new RegExp(
-  `^[ \\t]*(?:cat(?:[ \\t]+>>?[ \\t]*${FILE})?|tee(?:[ \\t]+-a)?(?:[ \\t]+${FILE})?)` +
-    `[ \\t]+<<(-?)[ \\t]*(['"])([A-Za-z_][A-Za-z0-9_]*)\\2$`,
-);
+// Groups: `dash` the `-` of `<<-` (or empty), `q` the quote, `word` WORD, `file` FILE.
+const FILE = "(?<file>[\\w./~@%+=,:-]+)";
+const WORD_START = `<<(?<dash>-?)[ \\t]*(?<q>['"])(?<word>[A-Za-z_][A-Za-z0-9_]*)\\k<q>`;
+const SAFE_HEREDOC = [
+  new RegExp(`^[ \\t]*cat(?:[ \\t]+>>?[ \\t]*${FILE})?[ \\t]+${WORD_START}$`),
+  new RegExp(`^[ \\t]*tee(?:[ \\t]+-a)?(?:[ \\t]+${FILE})?[ \\t]+${WORD_START}$`),
+  new RegExp(`^[ \\t]*cat[ \\t]+${WORD_START}[ \\t]+>>?[ \\t]*${FILE}$`),
+];
+// A FILE that is no plain file (k38): its heredoc is no safe form, the command is checked
+// whole. Checked per `/`-separated segment, one pass, no regex: FILE is unsafe if
+//   - it starts with `~` but not `~/`: `~user`, `~+`, `~-` name other directories (on Debian
+//     `~sys` is /dev, so `~sys/tcp/HOST/PORT` is a socket);
+//   - it starts with `//`: a UNC path `//host/share` under Git Bash;
+//   - a segment is `..` (`../../dev/tcp/...`);
+//   - its first segment that is neither empty nor `.` (leading `/` and `./` runs skipped;
+//     after a leading `~/` that is `~`, so $HOME/dev stays a plain directory) is `dev`,
+//     `proc` or `sys` in any case (the file systems of macOS and Windows ignore case): bash
+//     sends a body written to /dev/tcp/HOST/PORT over the network, /proc/sysrq-trigger
+//     reboots on `b`.
+// A symlink in the working directory (`ln -s /dev d; cat > d/tcp/...`) is out of reach of a
+// text check, and so is HOME=/ (some system accounts and containers): bash turns `~/proc/x`
+// into `//proc/x`, which the kernel resolves to /proc/x. The accepted cost: every `..` path
+// (`../notes.md` too) and /dev/null are checked whole as well.
+function unsafeFile(file: string): boolean {
+  if ((file.startsWith("~") && !file.startsWith("~/")) || file.startsWith("//")) return true;
+  let first: string | undefined;
+  for (const seg of file.split("/")) {
+    if (seg === "..") return true;
+    if (first === undefined && seg !== "" && seg !== ".") first = seg.toLowerCase();
+  }
+  return first === "dev" || first === "proc" || first === "sys";
+}
 
 // Between the words of a `commands` entry: any number of options, each with
 // at most one value. `kubectl delete` so also finds `kubectl -n prod delete`.
@@ -41,7 +70,7 @@ export function commandRegex(phrase: string): string {
   const words = phrase.split(/\s+/).filter(Boolean);
   if (words.length === 0) throw new RuleError("empty entry in 'commands'");
   const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return "(?<![\\w.-])" + escaped.join(GAP) + "(?![\\w-])";
+  return "(?<![\\w.-])" + escaped.join(GAP) + "(?![\\w.-])";
 }
 
 /** A pattern from a rule file. A leading `(?i)`, `(?m)`, `(?s)` (or a mix) sets flags. */
@@ -144,9 +173,10 @@ export function stripAcks(command: string): string {
 
 /**
  * Drop the bodies of quoted cat/tee heredocs (SAFE_HEREDOC) when the command does nothing else:
- * every line is such a heredoc (start line, body, WORD line) or blank. A body ends at the first
- * line that is exactly WORD (with `<<-` after leading tabs). Any other line, or a body without
- * an end, and the command is checked whole, every body included: a later line could run one.
+ * every line is such a heredoc (start line, body, WORD line) whose FILE, if any, is a plain
+ * file (not unsafeFile), or blank. A body ends at the first line that is exactly WORD (with
+ * `<<-` after leading tabs). Any other line, or a body without an end, and the command is
+ * checked whole, every body included: a later line could run one.
  * Start and end lines stay. One pass: each end is searched from its start line on.
  */
 export function stripHeredocs(command: string): string {
@@ -158,11 +188,11 @@ export function stripHeredocs(command: string): string {
       out.push(line);
       continue;
     }
-    const m = SAFE_HEREDOC.exec(line);
-    if (!m) return command;
-    const tabs = m[1] === "-";
+    const g = SAFE_HEREDOC.map((rx) => rx.exec(line)?.groups).find((x) => x !== undefined);
+    if (!g || (g.file !== undefined && unsafeFile(g.file))) return command;
+    const tabs = g.dash === "-";
     let end = i + 1;
-    while (end < lines.length && (tabs ? lines[end]!.replace(/^\t+/, "") : lines[end]) !== m[3]) end++;
+    while (end < lines.length && (tabs ? lines[end]!.replace(/^\t+/, "") : lines[end]) !== g.word) end++;
     if (end === lines.length) return command;
     out.push(line, lines[end]!);
     i = end;
@@ -190,6 +220,8 @@ export interface Decision {
   acked: string[];
   verdicts: Record<string, { decision: string; cached: boolean; error?: string }>;
   reason: string;
+  /** The refusal holds a block: a block rule or a handler's deny (logged as `blocked`, k26). */
+  blocked: boolean;
 }
 
 const ACK_INSTEAD = "An acknowledgement is required instead.";
@@ -235,7 +267,7 @@ function tooLong(length: number): string {
 export async function evaluate(command: string, config: Config, context: Context, assess: Assess): Promise<Decision> {
   const acks = parseAcks(command);
   const text = checkedText(command);
-  const d: Decision = { action: "allow", hits: [], acked: [], verdicts: {}, reason: "" };
+  const d: Decision = { action: "allow", hits: [], acked: [], verdicts: {}, reason: "", blocked: false };
   // with no rule loaded there is nothing to check, so no limit to hold (k33)
   if (config.rules.length > 0 && text.length > MAX_CHECKED) {
     // the safe side: no rule is run on it, no handler asked, no acknowledgement counts
@@ -293,6 +325,7 @@ export async function evaluate(command: string, config: Config, context: Context
   const blocked = groups.some((g) => g.kind === "block");
   if (pending.length > 0 || blocked) {
     d.action = "deny";
+    d.blocked = blocked;
     // a block cannot be acknowledged: its refusal asks for no acknowledgement, also of the ack rules beside it
     const out = [`thinktwice: this command was stopped.${blocked ? "" : " Think first, then acknowledge."}`];
     for (const g of groups) {
@@ -301,6 +334,12 @@ export async function evaluate(command: string, config: Config, context: Context
         const rules = g.rules.filter((r) => pending.includes(r.id));
         if (rules.length > 0) describe(g, rules, out, !blocked);
       }
+    }
+    // an ask rule beside the missing acknowledgement: the question comes after it, say so now (k29)
+    const asks = blocked ? [] : groups.filter((g) => g.kind === "ask");
+    if (asks.length > 0) {
+      out.push("\nAfter the acknowledgement, the user will still be asked to confirm this command, for:");
+      for (const g of asks) describe(g, g.rules, out);
     }
     if (short.length > 0 && !blocked) {
       out.push(`\nThe reason is too short (at least ${MIN_REASON} characters) for: ${short.join(", ")}`);

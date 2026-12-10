@@ -187,19 +187,24 @@ rules, handlers or its `action` apply, not even the valid ones, and a rule of an
 file keeps the `id` the broken file would have replaced. The other files still apply. On
 every Bash command the hook tells the user which file was skipped and why, with the way
 out (fix the file; `thinktwice rules` shows the problem), as a `systemMessage`, which the
-hosts show to the user, not to the agent. The agent learns of the broken file only from a
-refusal, whose reason ends with the same notice: a `deny`, on Codex also an `ask` (Codex
-cannot ask, so thinktwice denies), and in a headless session an `ask` that is refused. In
-an interactive Claude Code session the reason of an `ask` goes to the user's permission
-prompt instead. A command that is let through tells the agent nothing, since the runtime's
-SDK has no way yet to add context on `PreToolUse`.
+hosts show to the user, not to the agent. The agent learns of the broken file too. A refusal
+ends its reason with the same notice: a `deny`, on Codex also an `ask` (Codex cannot ask, so
+thinktwice denies). A command that goes on, let through or, on Claude Code, handed to the
+user's permission prompt as an `ask`, gives the agent the notice as `additionalContext` next
+to the call's result, followed by one sentence: that fix is the user's, so tell the user,
+and do not change thinktwice's configuration files unless the user asks (a task about that
+file counts). The reason of such an `ask` carries the notice as well; an interactive session
+shows it in the user's permission prompt, a headless one gives it to the agent when the `ask`
+is refused.
 
-Run live on Claude Code 2.1.339 with Sonnet 5.5, `-p` with `stream-json`, Linux x64: the
-notice arrived as an event `type: "system"`, `subtype: "informational"`, its text in
-`content`, every line prefixed with `PreToolUse:Bash says: `; the agent did not see it ("I
-saw no warnings"). A command stopped by a `block` rule of a valid file was still stopped,
-and the agent named the broken file from the refusal text and left it alone. Not yet seen
-in an interactive session; not yet run on Codex, macOS or Windows.
+Run live on Claude Code 2.1.339 with Sonnet 5.5, `-p` with `stream-json`, Linux x64, before
+thinktwice sent the notice as `additionalContext`: the notice arrived as an event
+`type: "system"`, `subtype: "informational"`, its text in `content`, every line prefixed
+with `PreToolUse:Bash says: `; the agent did not see it ("I saw no warnings"). A command
+stopped by a `block` rule of a valid file was still stopped, and the agent named the broken
+file from the refusal text and left it alone. The `additionalContext` is not yet run live
+with thinktwice. Not yet seen in an interactive session; not yet run on Codex, macOS or
+Windows.
 
 `thinktwice rules` and `selftest` list each skipped file on a `!` line and exit 1. With
 `THINKTWICE_ON_FAILURE=closed` a broken file instead fails the hook and every Bash command
@@ -249,7 +254,7 @@ carry either file. Read both before working in it.
 |---|---|
 | `id` | required; letters, digits, `_`, `.`, `-`; unique within a file |
 | `why` | required; shown to the agent |
-| `commands` | a list of commands (or one string). Matches the words as whole words, with options allowed between them: `kubectl delete` also finds `kubectl -n prod delete`, `git push` also `git -C ../lib push`, not `git pushd` |
+| `commands` | a list of commands (or one string). Matches the words as whole words, with options allowed between them: `kubectl delete` also finds `kubectl -n prod delete`, `git push` also `git -C ../lib push`, not `git pushd`. A letter, digit, `_`, `.` or `-` right before or after makes a longer word: `./wipe.sh` does not find `./wipe.sh.bak`, nor `git push` the `git push.` that ends a sentence |
 | `pattern` | a JavaScript regex. A leading `(?i)`, `(?m)`, `(?s)` (or a mix, `(?im)`) sets flags. A rule needs `commands`, `pattern` or both; either one matching is a hit |
 | `unless` | a regex; when it matches too, the rule does not |
 | `action` | `ack`, `block`, `ask` or the name of a handler; default: the top-level `action`, else `ack` |
@@ -259,11 +264,17 @@ carry either file. Read both before working in it.
 What the rules see: the whole command, minus its leading `# ack:` lines and minus the
 bodies of one kind of heredoc, but only when the command does nothing else. That heredoc is a
 line of its own with `cat` or `tee` and a quoted end word, such as `cat <<'EOF'`,
-`cat > notes.md <<'EOF'`, `cat >> log <<"EOF"` or `tee -a log.txt <<'EOF'`; its body ends at
-the first line that is exactly the end word (with `<<-`, leading tabs are allowed). Bodies are
-left out only when, after the ack lines, the command is nothing but such heredocs, with empty
-or blank lines before, between and after them. With any other line, wherever it stands, every
-body is checked with the rest: that covers writing a script and running it in the same command.
+`cat > notes.md <<'EOF'`, `cat >> log <<"EOF"` or `tee -a log.txt <<'EOF'`, or with `cat` and
+the redirect after the end word, `cat <<'EOF' > notes.md` or `cat <<'EOF' >> log`, nothing
+after the file name; its body ends at the first line that is exactly the end word (with
+`<<-`, leading tabs are allowed). The exception, checked whole, is a file whose first path
+part is `dev`, `proc` or `sys` in any case (`/dev/tcp/HOST/PORT`, `./proc/x`, `Sys/x`;
+`~/dev/x` is a plain file, as long as `HOME` is not `/`, which a text check cannot see),
+that starts with `~` but not `~/` (`~user/x`, `~+/x`) or with `//`, or that has a `..` part
+(`../notes.md` too). Bodies are left out only when, after the ack lines, the command is
+nothing but such heredocs, with empty or blank lines before, between and after them. With
+any other line, wherever it stands, every body is checked with the rest: that covers writing
+a script and running it in the same command.
 Every other heredoc is checked whole too: an unquoted one (its body runs `$(...)`),
 one fed to `python`, `ssh`, `bash` or `sudo tee`, one with anything else on its line, a
 here-string `<<<`, or one without an end line. Notes that mention a rule word go in a
@@ -294,8 +305,9 @@ acknowledges nothing, and the rules check it with the rest.
 | `<handler>` | The handler's answer decides: `deny` is `block`, `ack` and `ask` as above, `allow` runs the command (only with `mayAllow`, otherwise it is `ack`). |
 
 When several rules match, `block` wins over everything, a missing acknowledgement over
-`ask`. A handler is asked once per command for all its matching rules, and not at all when a
-`block` rule matches. A rule naming a handler that is not configured needs an
+`ask`; that refusal names the `ask` rule too, and says the user will still be asked after
+the acknowledgement. A handler is asked once per command for all its matching rules, and not
+at all when a `block` rule matches. A rule naming a handler that is not configured needs an
 acknowledgement.
 
 ```sh
@@ -522,20 +534,24 @@ thinktwice help | --help | -h             this list (no or another word: the lis
 - `check` prints `allow`, `deny` or `ask`, the matching rules and the refusal text. It asks
   no handler unless `--assess` is given. It works with the valid files and names each
   skipped broken file on stderr.
-- `rules` lists the files read, every rule with its action, the handlers, and lines starting
-  with `!` for what cannot work: an action that names no handler, every key a rule does
-  not know, `_comment` and `$comment` included (`! [id] unknown key 'actoin'`, a typo; the
-  rule applies without it), each pattern that may run in quadratic or exponential time (see
-  "Long commands and slow patterns"; exit 1), and each broken file that was skipped, with its
-  cause (exit 1).
+- `rules` lists the files read, every rule with its action and the file it comes from
+  (`(from <path>)`; a rule replaced by a later file names that file), the handlers, and
+  lines starting with `!` for what cannot work: an action that names no handler, every key
+  a rule does not know, `_comment` and `$comment` included (`! [id] unknown key 'actoin'`, a
+  typo; the rule applies without it), each pattern that may run in quadratic or exponential
+  time (see "Long commands and slow patterns"; exit 1), and each broken file that was
+  skipped, with its cause (exit 1).
 - `selftest` runs every rule's `examples` and reports the problems `rules` marks with `!`; it
   exits 1 on either and names the rules without a `hit` example.
 - `init` copies `examples/thinktwice.json` into the project's `.claude/` or, with `--user`,
   the user's; it never overwrites.
-- `log` shows the last 20 entries (`-n N`) of `log.jsonl`: commands refused (`denied`), sent
-  to the prompt (`asked`), acknowledged (`acked`, with the reasons) or let through by a
-  handler (`allowed`: an `allow` answer or `onError: "allow"`). Each command is shown by its
-  first line after the `# ack:` lines, cut at 160 characters, with `(+N lines)` for the rest.
+- `log` shows the last 20 entries (`-n N`) of `log.jsonl`: commands refused by a `block` rule
+  or a handler's `deny` (`blocked`, also with an `ack` rule beside it), refused for a missing
+  acknowledgement or as too long to check (`denied`; entries written before 0.11.1 say
+  `denied` for a block too), sent to the prompt (`asked`), acknowledged (`acked`, with the
+  reasons) or let through by a handler (`allowed`: an `allow` answer or `onError: "allow"`).
+  Each command is shown by its first line after the `# ack:` lines, cut at 160 characters,
+  with `(+N lines)` for the rest.
 
 ## Environment
 
