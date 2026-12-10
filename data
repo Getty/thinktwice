@@ -1,0 +1,32 @@
+---
+claimed_at: 2026-12-10T04:59:35Z
+claimed_by: thinktwice-release-manager
+class: standard
+completed: 2026-12-10T04:59:42Z
+created: 2026-12-08T06:24:51Z
+id: 29
+priority: low
+started: 2026-12-10T03:43:41Z
+status: done
+tags:
+- text
+- review
+title: Stopptext nennt die ask-Regel nicht, wenn zugleich ein ack fehlt
+updated: 2026-12-10T04:59:42Z
+---
+
+Review k18 (2026-12-08): trifft ein Befehl eine ask- und eine nicht bestätigte ack-Regel (echo MARKQ MARKA), listet die Ablehnung nur die ack-Regel; nach dem ack folgt überraschend die Rückfrage. Älter als k18.
+
+2026-12-10 Großauftrag consumer-0.3.3 (Hub, Zusatz thinktwice: Karte abarbeiten). Schritt 1: roter Test (thinktwice-test-writer), dann Fix (thinktwice-worker).
+
+Step 1 red tests (test-writer), Linux x64: test/core.test.ts describe 'refusal texts (k18)': 2 red tests (ask+ack: reason names [aq] and its why, says the user is still asked after the ack, regex /still (be )?ask/i; the ask rule listed once, after the ack rule) and 2 guards that pass today (ask alone / ask with ack given unchanged; block+ask+ack: block text only, no [aq], no 'still asked'). Red: reason lists only the ack rule. Wording pinned only as /still (be )?ask/i.
+
+Schritt 2: Fix (thinktwice-worker).
+
+2026-12-10 03:57 Step 2 fix done (not committed), Linux x64: src/core.ts evaluate(): in a refusal without a block that has ask groups beside the missing ack, after the ack rules: 'After the acknowledgement, the user will still be asked to confirm this command, for:' then each ask rule via describe() (id, why, check, handler assessment). Block case unchanged. README 'Actions' precedence sentence and skills/thinktwice (ack section) say so. k29 tests green; full check green (692/16/0).
+
+Review: READY_WITH_NITS, Linux x64. Nit: 'will still be asked' gilt auf Codex nur als Ablehnung (ask -> deny); Codex nicht ausgeliefert (k7), bleibt so.
+
+Schritt: Commit (thinktwice-release-manager).
+
+Committed 7ccd53e (src/, tests, README, skill, dist/, Changes), version 0.11.1 stamped in a1e15ed. Check Linux x64 in temporary homes: typecheck, 981 pass / 16 skip (Windows) / 0 fail, build byte-identical. macOS/Windows not run.
