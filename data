@@ -1,0 +1,38 @@
+---
+claimed_at: 2026-12-10T04:59:12Z
+claimed_by: thinktwice-release-manager
+class: standard
+completed: 2026-12-10T04:59:18Z
+created: 2026-12-08T06:06:03Z
+id: 21
+priority: low
+started: 2026-12-08T06:07:25Z
+status: done
+tags:
+- core
+- live
+title: Heredoc-Form cat <<'EOF' > FILE wie cat > FILE <<'EOF' behandeln
+updated: 2026-12-10T04:59:18Z
+---
+
+Live 2026-12-08 (k17): Agenten schreiben Notizen oft als cat <<'EOF' > notes.md; SAFE_HEREDOC (src/core.ts:26) kennt nur die Umleitung vor <<, der Body wird geprüft (Fehltreffer mit 'git push' im Text). Ergebnis: Umleitung nach dem Endwort zulassen, gleiche FILE-Zeichenmenge; README nennt die Form.
+
+2026-12-08 06:07 Schritt 1: fehlender Test (thinktwice-test-writer), dann Fix (thinktwice-worker)
+
+2026-12-08 06:10 Schritt 1 fertig: fehlende Tests in test/core.test.ts bzw. test/cli.test.ts, rot aus dem beabsichtigten Grund (444 pass, 12 fail). Schritt 2: Fix (thinktwice-worker).
+
+2026-12-08 06:15 Zurückgestellt (Hauptagent): k14 hat Gettys Entscheidung 'nur eine sichere Form' festgelegt, die Zeile 'a redirect after the word: cat <<'EOF' > f' (test/core.test.ts, checked whole) hält sie fest. Die Erweiterung (Umleitung nach dem Endwort; bash führt nichts aus, Tests im k14-Block belegen das) braucht Gettys Wort. Implementierung und Tests aus dieser Runde zurückgenommen. needs: Gettys Entscheidung.
+
+2026-12-10 Großauftrag consumer-0.3.3 (Hub, Zusatz thinktwice: Karte abarbeiten). Schritt 1: roter Test (thinktwice-test-writer), dann Fix (thinktwice-worker).
+
+Step 1 red tests (test-writer), Linux x64: test/core.test.ts: 9 new 'dropped: k21 ...' cases (> FILE, >> FILE, double quotes, <<-, indent, full FILE set, ack line, mixed) incl. bash runs-nothing twins; 21 negative 'k21 checked whole' cases (; && || $(x) backquote quotes 2> | sh second redirect 2>&1 & comment further word no FILE tee form here-string) - these pass today and guard the fix. The k14 line 'a redirect after the word: cat <<EOF > f' removed from the 'whole' list (main agent read the brief as the go for the extension). Red: checkedText keeps the body (SAFE_HEREDOC knows only the redirect before <<). Judgement: 'tee <<EOF > f' pinned as checked whole (read 'tee forms unchanged' that way); '>f' without a blank not tested.
+
+Block aufgehoben (Hauptagent): der Zusatz zum Großauftrag 2026-12-10 listet k21 unter 'Offene Karten abarbeiten' (Getty: 'thinktwice kannste dann fertig machen'); gelesen als Freigabe der Erweiterung. Schritt 2: Fix (thinktwice-worker).
+
+2026-12-10 03:57 Step 2 fix done (not committed), Linux x64: src/core.ts SAFE_HEREDOC is now two whole-line regexes sharing WORD_START: the old form, and 'cat <<[-] WORD > FILE' / '>> FILE' with the same FILE set and nothing after FILE; tee keeps only the old form. Comment block updated. README 'What the rules see' and skills/thinktwice name 'cat <<'EOF' > notes.md'. All k21 dropped/checked-whole tests green; full check green (692/16/0).
+
+Review (thinktwice-reviewer): READY_WITH_NITS, Linux x64. Neue Form am Ende verankert, nur Dateinamenzeichen; CR, NBSP, >|, >&, 1>, zweiter Heredoc, <<< ganz geprüft; Tests fallen bei 4/4 Codeänderungen. Älter als k21: FILE /dev/tcp/HOST/PORT schickt den ungeprüften Body ins Netz (in bash belegt), /proc/sysrq-trigger -> neue Karte. Nit: test/core.test.ts:377 'The one safe form'.
+
+Schritt: Commit (thinktwice-release-manager).
+
+Committed 7ccd53e (src/, tests, README, skill, dist/, Changes), version 0.11.1 stamped in a1e15ed. Check Linux x64 in temporary homes: typecheck, 981 pass / 16 skip (Windows) / 0 fail, build byte-identical. macOS/Windows not run.
