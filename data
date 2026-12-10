@@ -1,0 +1,23 @@
+---
+claimed_at: 2026-12-10T05:00:47Z
+claimed_by: thinktwice-release-manager
+class: standard
+completed: 2026-12-10T05:00:54Z
+created: 2026-12-08T19:51:28Z
+id: 36
+priority: low
+started: 2026-12-10T04:03:12Z
+status: done
+tags:
+- docs
+title: 'docs/handoff.md: CI state out of date (windows job, hook-line step have run)'
+updated: 2026-12-10T05:00:54Z
+---
+
+docs/handoff.md lines 78-80 still say the windows job and the hook-line step have not run; CI run 48143045108 on b290747 passed Linux, macOS and Windows. Found during k35.
+
+2026-12-10: docs/handoff.md Punkt 3 korrigiert (Hauptagent): CI-Lauf 48143045108 auf b290747 grün (windows, check ubuntu-latest, check macos-latest; per gh run view nachgeprüft). Commit folgt mit dem 0.11.1-Stand.
+
+Schritt: Commit (thinktwice-release-manager).
+
+Committed 787b303 (docs/handoff.md). CI state 48143045108 on b290747 stated there.
