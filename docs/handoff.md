@@ -9,8 +9,8 @@ rebuild as a plugin on getty-bun, with handlers added.
 - `src/` complete: rules (`pattern`, `commands`, `unless`, `action`), actions `ack`,
   `block`, `ask`, handler; handlers `http` and `mcp` with `onError`, `mayAllow`,
   `reasonPath`, `decisionPath`, `body`/`arguments` templates, verdict cache; CLI.
-- `bun run typecheck` clean; `bun test ./test/`: 621 pass, 16 skip (the Windows branches)
-  on Linux x64, Bun 1.4.5 (2026-12-08):
+- `bun run typecheck` clean; `bun test ./test/`: 981 pass, 16 skip (the Windows branches)
+  on Linux x64, Bun 1.4.5 (2026-12-10):
   - `core`, `config`: rules, acks, heredocs, config files; `evaluate()` with one call per
     handler for all its rules.
   - `handlers`: payload, `render`, `interpret`; HTTP handler against `Bun.serve` (JSON,
@@ -38,13 +38,17 @@ rebuild as a plugin on getty-bun, with handlers added.
     `test/lib/setup.ts` (preloaded via `bunfig.toml`) removes after the run.
 - `dist/hook.js`, `dist/cli.js` built with Bun 1.4.5. Headless Claude Code sessions
   ran the hook (2.1.337, then 2.1.339 on 2026-12-08, card k17); README "What has run so
-  far" has the state.
+  far" has the state. 2026-12-10 (k37): with a broken file and a command let through, the
+  agent gets `add-context`; live on Claude Code 2.1.341 (`-p`, haiku) and codex-cli 0.153.4,
+  Linux x64: the model quoted the context and left the file alone.
 
 ## Decisions taken
 
-- SDK pin `@getty/agent-bun-runtime` 0.3.1 exactly, from npm, with `bun.lock`;
-  `.claude/skilletor.json` names `ref: v0.3.1` (k1, 2026-12-06).
-- Starters: rendered from agent-bun-runtime v0.3.1 (pin 1.4.5, no platforms line).
+- SDK pin `@getty/agent-bun-runtime` exactly, from npm, with `bun.lock`;
+  `.claude/skilletor.json` names the same tag as `ref` (k1, 2026-12-06). Since 2026-12-10:
+  0.3.3 / `v0.3.3` (k37).
+- Starters: rendered from agent-bun-runtime at that tag, v0.3.3 (pin 1.4.5, no platforms
+  line).
 - Hook line: the `.cmd` polyglot with `run`, timeout 600. The handler timeout is capped
   at 100 s.
 - Handlers and MCP server names may come from the project (`.claude/thinktwice.json`,
@@ -61,6 +65,13 @@ rebuild as a plugin on getty-bun, with handlers added.
   never above it, nearest folder wins (k23); checked text over 32 KiB is stopped
   unchecked, not ack-able, and `selftest` warns about slow patterns (k30); `parse: "json"`
   per handler, `allow` still bound to `mayAllow` (k6); a Windows job in CI (k13).
+- 2026-12-10 (hub brief consumer-0.3.3, Getty: "thinktwice kannste dann fertig machen"):
+  SDK 0.3.3; a broken file tells the agent through `add-context` that the fix is the user's
+  (k37); `cat <<'EOF' > FILE` is a second safe heredoc form (k21, the main agent's reading
+  of the brief as Getty's go); a heredoc FILE under `dev`/`proc`/`sys` (any case), `~user`,
+  `//` or with `..` is checked whole (k38); `commands` end at `.` too (k31); `rules` names
+  each rule's file, the log says `blocked` (k26); a missing ack names the `ask` beside it
+  (k29); more starter commands (k27, the main agent's selection); version 0.11.1.
 
 ## Open
 
@@ -68,21 +79,22 @@ These points are karr cards now (`karr board`); the list keeps their background.
 No work on the homelab or pikachu remains (Getty, 2026-12-06).
 
 1. Live check of an HTTP handler against an OpenAI-compatible endpoint (k6; none without
-   a key was reachable on 2026-12-08; `parse: "json"` ran against a local stub only). The
-   MCP handler ran live that day against the hub's MCP hub and a local stdio server, in a
-   headless session too (k6 notes). The reasonPath question is decided: `parse: "json"`.
-   Related: k32, a cached `allow` bypasses a later `mayAllow: false`; fix before the
-   first tag.
+   a key was reachable on 2026-12-08 and 2026-12-10, a local proxy to an account the card
+   does not name was left alone; Getty decides how to go on; `parse: "json"` ran against
+   a local stub only). The MCP handler ran live on 2026-12-08 against the hub's MCP hub
+   and a local stdio server, in a headless session too (k6 notes). The reasonPath question
+   is decided: `parse: "json"`. k32 (a cached `allow` and a later `mayAllow: false`) is
+   fixed in `46bc127`.
 2. `README.md`, `skills/thinktwice/SKILL.md` (writing rules and handlers, what to do when
    a command was stopped), a setup skill per `getty-bun-integration`.
-3. `.github/workflows/ci.yml` exists (Linux, macOS; a `windows` job since k13). The
-   `windows` job and the hook-line step of `check` have not run yet: the first push shows
-   them.
+3. `.github/workflows/ci.yml` runs Linux, macOS and Windows (job `windows` since k13) and
+   the hook-line step of `check`; all green in CI run 48143045108 on `b290747` (k36).
 4. Codex: the entry already takes `codex` (an `ask` becomes a deny there); manifest, hook
-   file and marketplace entry are missing.
-5. Publish: `Getty/thinktwice` is public since 2026-12-06; the entry in `~/dev/marketplace`
-   (`.claude-plugin/marketplace.json`, README table and install lines) follows the first
-   tag, on the hub card agent-developer k17.
+   file and marketplace entry are missing (k7; Getty 2026-12-08: not needed for now).
+5. Publish: `Getty/thinktwice` is public since 2026-12-06. v0.11.0 is tagged; 0.11.1
+   (SDK 0.3.3, add-context for a broken file, k37) is stamped locally; its tag and the entry
+   in the `getty` marketplace (`.claude-plugin/marketplace.json`, README table and install
+   lines) are the hub session's, with Getty's word (agent-developer k17).
 
 ## When every point is done
 
