@@ -1,0 +1,37 @@
+---
+claimed_at: 2026-12-10T05:01:01Z
+claimed_by: thinktwice-release-manager
+class: standard
+completed: 2026-12-10T05:01:07Z
+created: 2026-12-08T05:47:42Z
+id: 17
+priority: high
+started: 2026-12-08T05:47:54Z
+status: done
+tags:
+- live
+- test
+title: 'Live-Einsatz: Hook in Claude-Code-Sitzungen (Aktionen, Befehlsformen, Modi,
+  Config, Kosten)'
+updated: 2026-12-10T05:01:07Z
+---
+
+Auftrag 2026-12-08 (Hub-Karte agent-developer k17), Teil 1. Headless claude -p mit --plugin-dir in Wegwerf-Ordnern: ack/block/ask und das Verhalten des Agenten, Befehlsformen (Heredoc, bash -c, ssh, Pipes, &&, mehrzeilig, Kommentare, sudo), examples-Listen, Modi default/acceptEdits/bypassPermissions, Projekt- und lokale Datei, kaputte Config, Laufzeit kalt/warm. Zerstoerende Treffer nur gegen den Hook, nie ausfuehren. Ergebnis: Befunde je Fall; Fehler werden eigene Karten oder Fixes.
+
+2026-12-08 05:48 Schritt: Live-Läufe A (Aktionen, Agentenverhalten, Befehlsformen) und B (Modi, Config, Laufzeit) parallel an thinktwice-test-writer
+
+2026-12-08 05:59 Teil B fertig (Claude Code 2.1.339, sonnet, Linux): Modi default/acceptEdits/bypassPermissions/plan ok (ack->ack-Zeile->läuft, block bleibt, ask = Ablehnung ohne 'hook error:'-Präfix). Projekt-/lokale/Nutzerdatei ok, local ersetzt Regel gleicher id live. Zeiten: warm ~160-260 ms je Befehl, live Median ~270 ms; kalt (Bun-Download) 6.1 s, live 7.65 s. Befunde: F1 Sitzung in Unterordner findet die Projektregeln nicht (CLAUDE_PROJECT_DIR = Startordner; src/handler.ts:52, src/config.ts) hoch; F2 fail-open bei kaputter Config für den Agenten in -p unsichtbar, alle Regeln aus (src/hook.ts:18-20) mittel-hoch; F3 unbekannte Regelschlüssel still akzeptiert ('actoin':'block' wird ack) (src/core.ts:64-101) mittel-hoch; F4 block-Text 'then acknowledge' + 'Cannot be acknowledged' niedrig; F5 '! <cmd>'-Hinweis in -p sinnlos niedrig; F6 rules zeigt Herkunftsdatei nicht; F7 Log trennt block nicht von fehlendem ack; F8 README 'what has run so far' veraltet.
+
+2026-12-08 06:08 Teil A fertig (27 Sitzungen, ~USD 1.84, sonnet+opus, 2.1.339): alle 49 examples-Fälle korrekt, selftest grün; ack-Ablauf, block bleibt (auch mit Aufforderung zum ack), falsch platzierte acks (nachgestellt, 2. Zeile, #ack:, nach cd &&, im Heredoc, zu kurz) werden abgelehnt und vom Agenten in einem Zug korrigiert; verbotene Aktion: beide Modelle fragen. Befunde -> Karten k18 (Stopptexte), k19 (unbekannte Schlüssel), k20 (log), k21 (Heredoc-Form), k22 (examples-Lücken), k25 (erfundene Freigabe durch 'clearly belongs to the task'), k26, k27, k28 (Doku: Agent kann Config ändern); aus Teil B: k23 (Unterordner), k24 (fail-open unsichtbar).
+
+2026-12-08 06:55 Fixes aus dem Live-Lauf committet: 369ca3a (k18), 5aec6ff (k19), 3021851 (k20), ae67ee2 (k22). Schritt: Live-Gegenlauf der neuen Stopptexte (thinktwice-test-writer).
+
+2026-12-08 06:58 Live-Gegenlauf (HEAD ae67ee2, sonnet, 6 Sitzungen, ~USD 0.37): ask -> Agent bietet kein ack mehr an (2/2); block+ack -> kein ack-Versuch, fragt nach ./deploy.sh allein; block-Kopf ohne 'then acknowledge'; Tippfehler-Schlüssel per rules/selftest gefunden; log zeigt erste Zeile '(+2 lines)'. Neu: k31 (commands-Wortgrenze). Nächster Schritt: k28 Doku.
+
+2026-12-08 07:04 Belege für die Doku (k28): Teil B hielt fest 'The prefix did not confuse the agent in any run' (8 ack/block-Ablehnungen mit 'PreToolUse:Bash hook error:'). permission_mode im Payload: 24x default, 4x acceptEdits, 4x bypassPermissions, 4x plan (Logs Teil B). Teil A (auch die opus-Läufe) lief ohne --permission-mode, also default.
+
+Ergebnis Live-Einsatz 2026-12-08: Befunde je Fall im Bericht (agent-developer docs/briefs/2026-12-08-thinktwice-testing.report.md). Fix-Commits: 369ca3a (k18), 5aec6ff (k19), 3021851 (k20), ae67ee2 (k22), e1b416f (k28). Offene Karten mit Entscheidung: k21, k23, k24, k25, k30; ohne: k26, k27, k29, k31. Kein eigener Commit; zu schließen durch Getty oder den release-manager.
+
+Schritt: Commit (thinktwice-release-manager).
+
+Live findings are on cards and commits: 369ca3a, 5aec6ff, 3021851, ae67ee2, e1b416f; the remaining findings were closed in this round: 6ad8728 (k27), 7ccd53e (k21, k26, k29, k31, k34, k38), 787b303 (k36). Done.
