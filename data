@@ -1,0 +1,16 @@
+---
+class: standard
+created: 2026-12-10T05:11:02Z
+id: 39
+priority: high
+status: backlog
+title: 'Hook mit "onFailure": "block": ein abgestürzter oder hängender Hook lässt
+  den Befehl nicht mehr durch'
+updated: 2026-12-10T18:19:24Z
+---
+
+Claude Code kann seit 2.1.295 bei einem Hook-Fehler blockieren (Hook-Feld "onFailure": "block"; Skill claude-code-plugin-engineering, Getty/skills aceedc2). Bisher gilt: stürzt der PreToolUse-Hook ab oder läuft in den Timeout, läuft der Bash-Befehl trotzdem. Für eine Sicherheits-Pause ist das falsch herum. Schritte: (1) prüfen, was "Fehler" genau umfasst (Exit-Code ungleich 0 und 2, Timeout, Starter findet kein Bun beim Erststart, ungültiges JSON) und wie das mit dem Erststart des Starters (run-ready übersprungen) zusammenspielt — ein Erststart darf nicht jeden Befehl sperren; (2) hooks/hooks.json setzen, Mindestversion von Claude Code nennen (ältere ignorieren das Feld?); (3) Test, live mit echtem Claude Code: Hook absichtlich abstürzen lassen, Befehl wird blockiert. Zu prüfen auch für loadguard (dort eher nicht: Last-Schutz soll offen scheitern).
+
+2026-12-10 06:50 abr k91 (2026-12-10): ab Codex 0.164.0 verlangt jedes Plugin-Update (auch ein reiner Bun-Pin-Bump) eine neue Hook-Prüfung durch den Nutzer; ein Hook mit onFailure block blockiert bis dahin sein Event. Gilt für Codex; thinktwice liefert Codex noch nicht aus (k7), beim Codex-Manifest mitdenken.
+
+2026-12-10 18:19 abr k96 (2026-12-10, Codex 0.175.0 gemessen): onFailure block nur auf PreToolUse, nie auf Stop/SubagentStop — dort läuft ein dauerhaft scheiternder Hook endlos (335 Fortsetzungen in 120 s, je eine Modellanfrage). Codex 0.153.4 ignoriert onFailure. Codex verwirft stderr bei Exit 1, die getty-bun:-Zeile erreicht den Nutzer dort nicht. Quelle: agent-bun-runtime skills/getty-bun-integration/references/codex.md (Branch next-0.3.4b).
