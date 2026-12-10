@@ -1,0 +1,54 @@
+---
+claimed_at: 2026-12-10T05:00:12Z
+claimed_by: thinktwice-release-manager
+class: standard
+completed: 2026-12-10T05:00:19Z
+created: 2026-12-10T04:11:12Z
+id: 38
+priority: high
+started: 2026-12-10T04:11:45Z
+status: done
+tags:
+- core
+- security
+title: 'Heredoc nach /dev/tcp, /dev/udp, /proc, /sys: Body wird nicht geprüft'
+updated: 2026-12-10T05:00:19Z
+---
+
+Review k21 (2026-12-10), älter als k21: die FILE-Zeichenmenge der sicheren Heredoc-Formen (src/core.ts SAFE_HEREDOC, cat > FILE <<'EOF' und cat <<'EOF' > FILE) lässt /dev/tcp/HOST/PORT zu; bash öffnet dort eine Verbindung und schickt den ungeprüften Body (in bash belegt: FLUSHALL kam am Socket an). Ebenso /proc/sysrq-trigger (b startet den Rechner neu). Fertig: ein FILE mit einem Pfadteil dev, proc oder sys (Anfang oder nach /, auch relativ wie ../../dev/tcp/...) wird ganz geprüft; Test zuerst; README nennt die Ausnahme. Vor dem Tag v0.11.1.
+
+Schritt 1: roter Test (thinktwice-test-writer), dann Fix (thinktwice-worker).
+
+2026-12-10 04:13 Step 1 done (test-writer, Linux x64): test/core.test.ts, describe 'heredoc bodies (k14)': 84 red tests 'k38 checked whole' = 6 forms (cat > / >> , tee / tee -a, cat <<'W' > / >>) x 14 FILEs (/dev/tcp, /dev/udp, /dev/null, /dev/stdout, /proc/sysrq-trigger, /sys/power/state, ../../dev/tcp/h/1, dev/tcp/h/1, ./proc/x, ~/../../dev/tcp/h/1, proc/..., sys/..., a/b/../sys/x, ~/dev/notes.md). Red because checkedText drops the body (no 'destroy'). 54 guard tests 'k38 still dropped' (devnotes.md, notes/developer.md, procedure.txt, system.md, sysadmin/x, a/dev.txt, mydev/x, ./dev-notes/x, ~/notes/proc2) are green now and must stay green. My decisions: no /dev/null exception (checked whole is harmless there); ~/dev/x counts (segment is dev), consequence: a body written under ~/dev/ is checked too. No real-bash twin (would open a socket or touch /proc, /sys). Stale comments fixed in entry/hook/core tests. Suite: 846 tests, 746 pass, 16 skip, 84 fail (all k38); typecheck clean.
+
+2026-12-10 04:14 Update after the refined spec (test-writer, Linux x64): ~/dev/... is a safe target again; rule pinned = whole if a '..' segment anywhere, or first segment (after optional leading / or ./, not after ~/) is dev, proc or sys. Red now: 96 'k38 checked whole' = 6 forms x 16 FILEs (adds ../notes.md, a/../b, ~/../x; ~/dev/notes.md removed); red because checkedText drops the body. Guards, green now and must stay: 102 'k38 still dropped' (6 forms x 17: ~/dev/notes.md, ~/dev/thinktwice/notes.md, notes/dev/x.md, a/proc/x, ~/sys/x, a/..b/x, a/b../x, ./a/.hidden plus the letter-only names). Accepted cost pinned in the comment: every '..' path is checked whole, even ../notes.md; /dev/null has no exception. Suite: 906 tests, 794 pass, 16 skip, 96 fail (all k38), typecheck clean.
+
+Regel präzisiert (Hauptagent): ganz geprüft bei einem '..'-Teil oder erstem Teil (nach / oder ./, nicht nach ~/) dev, proc oder sys; ~/dev/... bleibt sicher. 96 rote Tests, 102 Wächter (test/core.test.ts). Schritt 2: Fix (thinktwice-worker).
+
+2026-12-10 04:17 Fix (thinktwice-worker), not committed: src/core.ts SAFE_HEREDOC split into three named-group regexes (cat before, tee, cat after; groups dash/q/word/file), new UNSAFE_FILE post-check on the captured FILE: first segment after any leading '/' and './' (not '~/') is dev, proc or sys, or a '..' segment anywhere -> no safe form, command checked whole. My choice beyond the card: any run of leading '/' and './' counts, so //proc/sysrq-trigger and /./dev/tcp/h/1 are checked whole too (the kernel resolves them; not pinned by a test). Linear: 40k-char FILE prefixes 4 ms. core.test.ts 645 pass / 0 fail. README (What the rules see) and skills/thinktwice SKILL.md name the exception. Full check follows.
+
+2026-12-10 04:19 Fix done, not committed (Linux x64; macOS/Windows not run). src/core.ts:23-42 SAFE_HEREDOC as three named-group regexes plus UNSAFE_FILE; src/core.ts:174 post-check. The 96 k38 tests are green, the 102 guards still green. Check in temporary HOME/GETTY_HOME/CODEX_HOME: typecheck ok; bun test 890 pass / 16 skip (Windows-only) / 0 fail, also on the rebuilt dist/; second build byte-identical; check-pins ok; hook-line 6/6 (sh=dash, bash); selftest on examples: 8 rules, all examples hold, no slow-pattern line.
+
+Review 2026-12-10 (thinktwice-reviewer, Linux x64): CHANGES_NEEDED. Check grün 890/16/0. Umweg belegt: FILE mit ~user/~+/~- wird nicht geprüft; auf Debian ist ~sys = /dev, bash verband sich für cat > ~sys/tcp/127.0.0.1/1 <<'EOF', der Hook ließ zfs destroy im Body durch. Wahrscheinlich (nicht gelaufen): /DEV/... auf macOS, UNC //host/share unter Git Bash. Nit: UNSAFE_FILE bis ~2 s bei 1 MiB. Neue Regel (Hauptagent), Prüfung je Pfadteil statt Regex: unsicher, wenn FILE mit ~ beginnt und nicht mit ~/, mit // beginnt, einen Teil '..' hat, oder der erste Teil nach führenden / und . (nicht nach ~/) ohne Groß-/Kleinschreibung dev, proc oder sys ist. Schritt: Tests (thinktwice-test-writer), dann Fix (thinktwice-worker).
+
+2026-12-10 04:27 2026-12-10 05:27 Tests for the refined rule (test-writer, Linux x64): test/core.test.ts, sensitive +13 FILEs x 6 forms (~sys/tcp/127.0.0.1/1, ~sys/sda, ~+/proc/sysrq-trigger, ~-/x, ~root/x, ~, //dev/tcp/h/1, /./dev/tcp/h/1, /.//proc/x, //host/share/x, /DEV/disk0, /Proc/x, Sys/x); guards +~/Dev/x, ~/./dev/x (safe, $HOME/dev) x 6 forms; one perf test (1 MiB of ./ then x, checkedText < 200 ms); comment states the refined rule. Red now: 60 = 10 FILEs x 6 forms (~sys x2, ~+, ~-, ~root, ~, //host/share/x, /DEV, /Proc, Sys), checked-whole fails because checkedText drops the body; plus the perf test, 1010 ms measured against the old UNSAFE_FILE. Already green with the current code: //dev/tcp, /./dev/tcp, /.//proc/x (3 x 6) and the new guards. Suite 997 tests: 920 pass, 16 skip, 61 fail (all k38), typecheck clean. Step 1 done; fix is the worker's.
+
+Schritt: Fix nach der präzisierten Regel (thinktwice-worker); 61 rote Tests inkl. Laufzeit 1 MiB < 200 ms (heute 1010 ms).
+
+2026-12-10 04:31 Fix after review (thinktwice-worker, Linux x64; macOS/Windows not run), not committed: src/core.ts:37-60 UNSAFE_FILE regex replaced by unsafeFile(), one split on '/' and one pass, no regex: unsafe if FILE starts with ~ but not ~/, starts with //, has a '..' segment, or its first segment that is neither empty nor '.' is dev/proc/sys case-insensitively (after ~/ that segment is '~', so ~/dev stays safe). Comment names why per clause (~sys = /dev on Debian, ~+/~-, UNC //host/share under Git Bash, case-insensitive FS on macOS/Windows) and that a symlink in the cwd is out of reach of a text check. src/core.ts:191 uses it. README.md:270-276 and skills/thinktwice/SKILL.md:126-128 name the exception in one sentence each incl. ~user and //; README.md:196 and SKILL.md:127 re-wrapped. Red before: core.test.ts 61 fail. Check in temporary HOME/GETTY_HOME/CODEX_HOME: typecheck ok; bun test 981 pass / 16 skip / 0 fail (997), again 981/16/0 on the rebuilt dist/; second build byte-identical; check-pins ok; hook-line 6/6 (sh=dash, bash); selftest on examples: 8 rules, all examples hold. Hook by hand: cat > ~sys/tcp/127.0.0.1/1 heredoc with zfs destroy in the body is now denied by disk-wipe.
+
+2026-12-10 04:31 Done: unsafeFile() per path segment replaces UNSAFE_FILE (see note above); full check green on Linux x64 (981/16/0 twice, byte-identical build, check-pins, hook-line 6/6, selftest). Ready for review.
+
+Schritt: Review des Fix (thinktwice-reviewer).
+
+Review 2026-12-10 (thinktwice-reviewer, Linux x64, bash 5.2.37): READY_WITH_NITS. Check grün 981/16/0, dist/ unverändert, check-pins, hook-line 6/6; ~sys/tcp und /./dev/tcp per Hook abgelehnt. Kein Umweg im FILE-Zeichensatz gefunden; 1 MiB höchstens 130 ms, linear. Nits: ~/dev sicher nur solange HOME nicht / ist (Kommentar/README); 200-ms-Grenze in test/core.test.ts:709 knapp für langsame CI; UNC/Groß-klein nur dokumentiert, nicht gelaufen. Schritt: Zeitgrenze robuster (thinktwice-test-writer), dann Text (thinktwice-worker).
+
+2026-12-10 Timing test steadier (test-writer, Linux x64; macOS/Windows not run): test/core.test.ts ~703, 'k38 a 1 MiB FILE of ./ repetitions is classified in linear time'. Warm-up at 64 KiB, best of 3 at 256 KiB and at 1 MiB; asserts 1 MiB < 1500 ms and ratio(1 MiB / 256 KiB) < 6 (linear ~4, quadratic ~16). Current code, 3 runs: 256 KiB 8-20 ms, 1 MiB 32-78 ms, ratio 3.0-4.0. The old regex is not in the tree; I rebuilt a quadratic stand-in (unanchored (?:^|/)(?:\.\/)*(?:dev|proc|sys)) in a temp copy: 256 KiB 1390 ms, 1 MiB 10628 ms, ratio 7.6; fails on the ratio alone (ceiling lifted). Not the exact old regex, so its real ratio is unmeasured here. Full suite with temp HOME/GETTY_HOME(copy of runtimes)/CODEX_HOME: 981 pass / 16 skip / 0 fail, typecheck clean. Temp copy removed.
+
+Schritt: Satz zu HOME=/ neben dem Symlink-Satz in src/core.ts, README, Skill (thinktwice-worker).
+
+2026-12-10 04:47 HOME=/ nit (thinktwice-worker, Linux x64; macOS/Windows not run), not committed: src/core.ts unsafeFile comment, beside the symlink sentence: HOME=/ (some system accounts and containers) is out of a text check's reach too, bash turns ~/proc/x into //proc/x, which the kernel resolves to /proc/x. README.md 'What the rules see': ~/dev/x is a plain file as long as HOME is not /, which a text check cannot see (paragraph re-wrapped, incl. the next sentence that had run long). skills/thinktwice/SKILL.md unchanged: it does not call ~/dev/x a plain file. No code change. Check in temporary HOME/GETTY_HOME (copy of runtimes, ensure ok)/CODEX_HOME: typecheck ok; bun test 981 pass / 16 skip / 0 fail (997); build ok; dist/ sha256 unchanged against before the edit (comments are not in the bundle), second build byte-identical; check-pins ok; hook-line 6/6 (sh=dash, bash).
+
+Schritt: Commit (thinktwice-release-manager).
+
+Committed 7ccd53e (src/, tests, README, skill, dist/, Changes), version 0.11.1 stamped in a1e15ed. Check Linux x64 in temporary homes: typecheck, 981 pass / 16 skip (Windows) / 0 fail, build byte-identical. macOS/Windows not run.
