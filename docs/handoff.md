@@ -1,7 +1,7 @@
 # Handoff, 2026-12-02
 
-Started in the hub `~/dev/perl-developer`. Origin: the Python tool `tools/think-twice` in
-`getty@pikachu:~/homelab` (regex rules, `# ack:<id> <reason>`, JSONL log). This repo is its
+Started in the hub `~/dev/perl-developer`. Origin: the Python tool `tools/think-twice` on the
+maintainer's server (regex rules, `# ack:<id> <reason>`, JSONL log). This repo is its
 rebuild as a plugin on getty-bun, with handlers added.
 
 ## Done
@@ -76,7 +76,7 @@ rebuild as a plugin on getty-bun, with handlers added.
 ## Open
 
 These points are karr cards now (`karr board`); the list keeps their background.
-No work on the homelab or pikachu remains (Getty, 2026-12-06).
+No work on that server or for its tool remains (Getty, 2026-12-06).
 
 1. Live check of an HTTP handler against an OpenAI-compatible endpoint (k6; none without
    a key was reachable on 2026-12-08 and 2026-12-10, a local proxy to an account the card
