@@ -23,30 +23,34 @@
     },
     {
       "id": "disk-wipe",
-      "pattern": "\\b(mkfs(\\.\\w+)?|wipefs|blkdiscard)\\b|\\bsgdisk\\s+(-Z|--zap)|\\bdd\\b[^\\n]{0,256}?\\bof=/dev/(?!(null|stdout|stderr)(?![\\w/.-]))",
-      "why": "Formats or overwrites a block device.",
-      "check": "Is the device identified by /dev/disk/by-id? Is it really unused?",
+      "pattern": "\\b(mkfs(\\.\\w+)?|wipefs|blkdiscard)\\b|\\bsgdisk\\s+(-Z|--zap)|\\bz(fs|pool)\\s+destroy\\b|\\bdd\\b[^\\n]{0,256}?\\bof=/dev/(?!(null|stdout|stderr)(?![\\w/.-]))",
+      "why": "Formats or overwrites a block device, or destroys a ZFS dataset or pool.",
+      "check": "Is the device identified by /dev/disk/by-id, the dataset or pool by its full name? Is it really unused?",
       "examples": {
-        "hit": ["mkfs.ext4 /dev/sdb1", "dd if=x.img of=/dev/sdc bs=4M", "wipefs -a /dev/sdb"],
+        "hit": [
+          "mkfs.ext4 /dev/sdb1", "dd if=x.img of=/dev/sdc bs=4M", "wipefs -a /dev/sdb",
+          "zfs destroy -r tank/old", "sudo zpool destroy tank"
+        ],
         "miss": [
           "dd if=/dev/zero of=/tmp/test bs=1M count=1", "lsblk -f", "dd if=x of=/dev/null",
-          "dd if=x of=/dev/stdout", "dd if=x of=/dev/stderr"
+          "dd if=x of=/dev/stdout", "dd if=x of=/dev/stderr", "zfs list -t snapshot", "zpool status tank"
         ]
       }
     },
     {
       "id": "host-power",
-      "pattern": "(?m)(^|[;&|('\"]\\s*|\\bssh(\\s+-\\S+(\\s+[^\\s-]\\S*)??){0,16}?\\s+\\S+\\s+|\\bsudo\\s+(-\\S+\\s+){0,16})((/usr)?/s?bin/)?(reboot|poweroff|halt)\\b(?![.-])|\\bshutdown\\s+(-[rhP]|now)|\\bsystemctl\\s+(reboot|poweroff|halt|kexec)\\b",
+      "pattern": "(?m)(^|[;&|('\"]\\s*|\\bssh(\\s+-\\S+(\\s+[^\\s-]\\S*)??){0,16}?\\s+\\S+\\s+|\\bsudo\\s+(-\\S+\\s+){0,16})((/usr)?/s?bin/)?(reboot|poweroff|halt|(tel)?init\\s+[06])\\b(?![.-])|\\bshutdown\\s+(-[rhP]|now)|\\bsystemctl\\s+(reboot|poweroff|halt|kexec)\\b",
       "why": "Restarts or powers off a host, with every service on it.",
       "check": "Which host? What runs there, and who expects it to be up?",
       "examples": {
         "hit": [
           "ssh root@db1 reboot", "systemctl reboot", "sudo shutdown -r now", "ssh -p 22 host reboot",
-          "ssh -i key host reboot", "ssh -o X=y host reboot", "/sbin/reboot", "sudo /sbin/reboot"
+          "ssh -i key host reboot", "ssh -o X=y host reboot", "/sbin/reboot", "sudo /sbin/reboot",
+          "init 0", "sudo init 6", "ssh root@db1 telinit 6", "/sbin/telinit 0"
         ],
         "miss": [
           "cat reboot.log", "journalctl --list-boots", "git commit -m 'checked after the reboot'",
-          "ls /sbin/reboot"
+          "ls /sbin/reboot", "git init", "git init 0", "telinit q", "ls /etc/init.d"
         ]
       }
     },
@@ -54,14 +58,31 @@
       "id": "publish",
       "commands": [
         "git push", "gh release create", "gh pr create", "gh pr merge", "gh pr comment",
-        "gh issue create", "gh issue comment", "docker push", "npm publish",
-        "cargo publish", "twine upload", "cpan-upload", "dzil release"
+        "gh issue create", "gh issue comment", "gh release delete", "gh release delete-asset",
+        "gh repo delete", "docker push", "podman push", "npm publish", "yarn publish",
+        "yarn npm publish", "pnpm publish", "gem push", "cargo publish", "twine upload", "cpan-upload",
+        "dzil release"
       ],
+      "pattern": "\\bdocker\\s+(?:buildx\\s+)?(?:build|bake)\\b[^\\n;&|]{0,256}?\\s--push\\b|\\bgh\\s+api\\b[^\\n;&|]{0,256}?\\s(-X\\s*|--method[=\\s]\\s*)[\"']?DELETE\\b",
       "why": "Leaves the machine, or speaks in the maintainer's name.",
-      "check": "Did the user approve exactly this push, release or comment?",
+      "check": "Did the user approve exactly this push, release, comment or deletion?",
       "examples": {
-        "hit": ["git push origin main", "git -C ../lib push", "gh pr create --fill", "npm publish"],
-        "miss": ["git status", "git log --oneline", "gh pr view 3", "git pushd"]
+        "hit": [
+          "git push origin main", "git -C ../lib push", "gh pr create --fill", "npm publish",
+          "yarn publish", "yarn npm publish", "pnpm publish --access public", "gem push x-1.0.gem",
+          "podman push registry.example/app:1", "gh release delete v1.0 --yes", "gh repo delete o/r --yes",
+          "gh release delete-asset v1.0 app.tgz --yes",
+          "docker buildx build --platform linux/amd64 -t app:1 --push .", "docker build -t app:1 --push .",
+          "docker buildx bake --push", "gh api -X DELETE repos/o/r",
+          "gh api repos/o/r/releases/1 --method DELETE", "gh api --method=DELETE repos/o/r/hooks/1"
+        ],
+        "miss": [
+          "git status", "git log --oneline", "gh pr view 3", "git pushd", "yarn add left-pad",
+          "gh release view v1.0", "gh release download v1.0", "gem build x.gemspec", "podman pull app:1",
+          "docker buildx build -t app:1 .", "docker build -t x .", "docker buildx bake --print",
+          "docker builder prune", "gh api repos/o/r", "gh api -X GET repos/o/r",
+          "docker buildx build . && echo --push"
+        ]
       }
     },
     {
@@ -120,12 +141,18 @@
     },
     {
       "id": "db-drop",
-      "pattern": "(?i)\\b(drop\\s+(database|schema|table)|truncate\\s+(table\\s+)?\\w)|\\bdropdb(?![\\w.-])",
+      "pattern": "(?i)\\b(drop\\s+(database|schema|table)|truncate\\s+(table\\s+)?\\w)|\\bdropdb(?![\\w.-])|\\bredis-cli\\b[^\\n;&|]{0,256}?\\bflush(all|db)\\b|\\.dropDatabase\\s*\\(",
       "why": "Drops or empties database objects.",
       "check": "Which server does this connection reach? Is there a dump?",
       "examples": {
-        "hit": ["psql -c 'DROP TABLE users'", "dropdb app", "mysql -e 'truncate table log'"],
-        "miss": ["psql -c 'select 1'", "pg_dump app > app.sql", "sed -n '1,5p' dropdb.sql"]
+        "hit": [
+          "psql -c 'DROP TABLE users'", "dropdb app", "mysql -e 'truncate table log'",
+          "redis-cli FLUSHALL", "redis-cli -h cache -n 2 flushdb", "mongosh app --eval 'db.dropDatabase()'"
+        ],
+        "miss": [
+          "psql -c 'select 1'", "pg_dump app > app.sql", "sed -n '1,5p' dropdb.sql", "redis-cli GET x",
+          "redis-cli INFO keyspace", "mongosh app --eval 'db.stats()'"
+        ]
       }
     }
   ]
