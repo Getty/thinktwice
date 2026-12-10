@@ -1,0 +1,29 @@
+---
+claimed_at: 2026-12-10T06:37:09Z
+claimed_by: thinktwice-release-manager
+class: standard
+completed: 2026-12-10T06:37:03Z
+created: 2026-12-10T06:33:22Z
+id: 40
+priority: high
+started: 2026-12-10T06:33:51Z
+status: done
+tags:
+- hygiene
+- docs
+- test
+title: Rechnernamen und persönliche Pfade aus Doku und Fixture
+updated: 2026-12-10T06:37:09Z
+---
+
+Hub-Auftrag 2026-12-10: keine Rechnernamen, Benutzer, IPs oder persönlichen Pfade in Code, Tests, Doku, Karten. Betroffen: docs/handoff.md (2 Zeilen), .ack.md (1 Zeile), test/fixtures/pre-tool-use.bash.json (Benutzerpfad in transcript_path und cwd). Ersetzung: Rechner in Prosa durch die Rolle, Pfade /home/user/... und Projektordner -home-user-..., in der Fixture überall gleich. Geschichte wird nicht umgeschrieben. Kein Release. Fertig: git grep ohne Treffer, Prüfung grün, dist/ unverändert.
+
+2026-12-10 06:34 test/fixtures/pre-tool-use.bash.json: the maintainer's home path and the project-folder form replaced by /home/user and -home-user- (3 spots, one line, trailing newline kept). No other test repeats these values. hook.test.ts + entry.test.ts on Linux with temp HOME/GETTY_HOME/CODEX_HOME: 52 pass, 15 skip (Windows-only suites), 0 fail.
+
+fixture neutralized, targeted tests green
+
+2026-12-10 06:36 review: READY. Diff limited to the 3 files; fixture byte-identical apart from the 3 user-name spots (1 line, trailing newline, ids unchanged, valid JSON). Hygiene git grep: only the public author e-mail in .claude-plugin/plugin.json; no private IPs in tracked files; board refs clean. Check on Linux x86_64, Bun 1.4.5, temp HOME/GETTY_HOME/CODEX_HOME: typecheck ok, 981 pass / 16 skip (Windows-only) / 0 fail, build ok, dist/ unchanged. macOS and Windows not run here.
+
+READY: check green on Linux, dist/ unchanged
+
+2026-12-10 06:37 Committed: 04da536, prose and fixture cleaned, not pushed.
