@@ -1,0 +1,28 @@
+---
+claimed_at: 2026-12-10T04:59:59Z
+claimed_by: thinktwice-release-manager
+class: standard
+completed: 2026-12-10T05:00:06Z
+created: 2026-12-08T16:12:16Z
+id: 34
+priority: low
+started: 2026-12-10T03:49:10Z
+status: done
+tags:
+- docs
+- skill
+title: 'skills/thinktwice: Vorrang von action laesst die lokale Datei aus'
+updated: 2026-12-10T05:00:06Z
+---
+
+Gesamtreview k17 (2026-12-08): skills/thinktwice/SKILL.md, Absatz zum Vorrang von action ('the project file's over the user's ... neither file') nennt .claude/thinktwice.local.json nicht, deren action laut README (Abschnitt Configuration) gewinnt. Fertig: Satz wie im README.
+
+2026-12-10 Großauftrag consumer-0.3.3. Schritt: Satz wie im README (thinktwice-worker).
+
+2026-12-10 03:58 Done (not committed): skills/thinktwice/SKILL.md 'Writing a rule', action precedence now names user file, project file, .claude/thinktwice.local.json in that order, a later file's action the default for the earlier files' rules too (as README Configuration).
+
+Review: READY; Reihenfolge im Skill = src/config.ts und README.
+
+Schritt: Commit (thinktwice-release-manager).
+
+Committed 7ccd53e (src/, tests, README, skill, dist/, Changes), version 0.11.1 stamped in a1e15ed. Check Linux x64 in temporary homes: typecheck, 981 pass / 16 skip (Windows) / 0 fail, build byte-identical. macOS/Windows not run.
