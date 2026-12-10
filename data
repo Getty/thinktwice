@@ -1,0 +1,31 @@
+---
+claimed_at: 2026-12-10T05:00:34Z
+claimed_by: thinktwice-release-manager
+class: standard
+completed: 2026-12-10T05:00:40Z
+created: 2026-12-08T06:06:43Z
+id: 27
+priority: low
+started: 2026-12-10T03:49:06Z
+status: done
+tags:
+- examples
+title: 'examples: weitere Befehle (yarn/pnpm publish, gem push, gh repo delete, …)'
+updated: 2026-12-10T05:00:40Z
+---
+
+Live 2026-12-08 (k17), Kandidaten, keine Fehler: yarn/pnpm publish, gem push, podman push, docker buildx build --push, gh release delete, gh repo delete, gh api -X DELETE, redis-cli FLUSHALL, mongosh dropDatabase, fdisk/parted, zfs destroy, find / -delete, init 0/telinit 6. Auswahl: Getty.
+
+2026-12-10 Großauftrag consumer-0.3.3: Auswahl des Hauptagenten (nicht Gettys): publish += yarn publish, yarn npm publish, pnpm publish, gem push, podman push, gh release delete, gh repo delete, docker buildx build --push, gh api -X/--method DELETE; disk-wipe += zfs destroy, zpool destroy; db-drop += redis-cli FLUSHALL/FLUSHDB, mongosh dropDatabase; host-power += init 0/6, telinit 0/6. Nicht: fdisk/parted (-l listet nur), find / -delete (rm-root ist block). Schritt: thinktwice-worker.
+
+2026-12-10 03:58 Done (not committed), Linux x64: examples/thinktwice.json, still 8 rules. publish: commands += gh release delete, gh repo delete, podman push, yarn publish, yarn npm publish (already caught by 'npm publish', kept as named), pnpm publish, gem push; new pattern for 'docker buildx build ... --push' and 'gh api ... -X DELETE / -XDELETE / --method[=]DELETE' (within one command: [^\n;&|]{0,256}?); check now '...push, release, comment or deletion?'. disk-wipe += zfs destroy, zpool destroy (why/check name ZFS). db-drop += redis-cli ... FLUSHALL/FLUSHDB, '.dropDatabase(' (any shell, not only mongosh). host-power += (tel)init 0|6 at the existing command positions. hit and miss examples for each (yarn add, gh release view, zfs list, zpool status, redis-cli GET x, git init, git init 0, telinit q, ...). selftest on the file: '8 rules, all examples hold', no slow-pattern line, exit 0; rules exit 0. README lists no starter commands, nothing to update there.
+
+Review: READY_WITH_NITS. selftest 8 Regeln, keine Langsam-Warnung, 31-KB-Befehle 0.24-0.30 s. Fehltreffer auf ack-Ebene: 'init 0' nach Anführungszeichen (grep, Commit-Text), .dropDatabase( in grep/Commit-Text. Lücken: gh api -f (POST), docker build --push, buildx bake --push, gh release delete-asset, -X delete klein. Schritt (Hauptagent): docker build --push, buildx bake --push, gh release delete-asset nachziehen; gh api -f bleibt draußen.
+
+2026-12-10 04:20 Review gaps closed, not committed (Linux x64): examples/thinktwice.json publish rule: commands += 'gh release delete-asset' (its own entry; 'gh release delete' does not reach it, the commands lookahead excludes '-'); pattern 'docker\s+buildx\s+build' extended to 'docker\s+(?:buildx\s+)?(?:build|bake)' (same bounded tail, no new alternative), so docker build ... --push and docker buildx bake ... --push hit. Hits added: gh release delete-asset v1.0 app.tgz --yes, docker build -t app:1 --push ., docker buildx bake --push. Misses added: docker build -t x ., docker buildx bake --print, docker builder prune, gh release download v1.0. gh api -f stays out. selftest: 8 rules, all examples hold, no slow-pattern line, exit 0. Full check green: 890 pass / 16 skip / 0 fail.
+
+Review Nachtrag: READY_WITH_NITS (Linux x64). Nicht erfasst (Auswahl des Hauptagenten, bleibt so): docker image push, podman image push, docker compose push, buildx -o type=registry / push=true.
+
+Schritt: Commit (thinktwice-release-manager).
+
+Committed 6ad8728 (examples/thinktwice.json). Check Linux x64: 624 pass / 16 skip / 0 fail on that tree; full tree 981/16/0.
