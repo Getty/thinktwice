@@ -1,0 +1,32 @@
+---
+claimed_at: 2026-12-10T04:59:24Z
+claimed_by: thinktwice-release-manager
+class: standard
+completed: 2026-12-10T04:59:29Z
+created: 2026-12-08T06:06:36Z
+id: 26
+priority: low
+started: 2026-12-10T03:44:06Z
+status: done
+tags:
+- cli
+- live
+title: 'CLI: Herkunft je Regel in rules, block vs. fehlendes ack im Log'
+updated: 2026-12-10T04:59:29Z
+---
+
+Live 2026-12-08 (k17): thinktwice rules nennt die Dateien, aber nicht, aus welcher eine Regel stammt (ersetzte Regel aus .local.json); log schreibt block und fehlendes ack beide als 'denied'.
+
+2026-12-10 Großauftrag consumer-0.3.3 (Hub, Zusatz thinktwice: Karte abarbeiten). Schritt 1: roter Test (thinktwice-test-writer), dann Fix (thinktwice-worker).
+
+Step 1 red tests (test-writer), Linux x64. MY CHOICE (card names no form), worker to follow: (a) 'thinktwice rules' ends each rule line in two blanks + '(from <path>)', path = rule.source of the rule that applies (a rule replaced by the local file shows the local file); (b) log event 'blocked' (instead of 'denied') whenever the refusal contains a block, i.e. a block rule, also beside an unacknowledged ack rule, or a handler verdict deny; 'denied' stays for missing ack and the length stop; 'thinktwice log' shows 'blocked' as is (padEnd 7 fits) and old 'denied' lines still read. Tests: test/cli.test.ts (changed 'rules > files, rules with their action...' to the new line form, new 'rules: where a rule comes from (k26)', new 'log' blocked/denied case), test/hook.test.ts (2 k26 tests on the JSONL event). Red: rules prints no source; log writes 'denied' for a block.
+
+Schritt 2: Fix (thinktwice-worker).
+
+2026-12-10 03:57 Step 2 fix done (not committed), Linux x64: Decision gets 'blocked' (src/core.ts, true when the refusal holds a block group: block rule or handler deny); src/handler.ts logs 'blocked' then, 'denied' otherwise (missing ack, length stop). src/cli.ts rules appends '  (from <rule.source>)'. README CLI section (rules, log: blocked/denied, older entries say denied for a block too) and skills/thinktwice updated. k26 tests green; full check green (692/16/0).
+
+Review: READY, Linux x64; Code und README einig über blocked/denied, (from <pfad>) an jeder Regel.
+
+Schritt: Commit (thinktwice-release-manager).
+
+Committed 7ccd53e (src/, tests, README, skill, dist/, Changes), version 0.11.1 stamped in a1e15ed. Check Linux x64 in temporary homes: typecheck, 981 pass / 16 skip (Windows) / 0 fail, build byte-identical. macOS/Windows not run.
