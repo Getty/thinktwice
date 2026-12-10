@@ -1,6 +1,8 @@
 Revision history for thinktwice
 
 {{$NEXT}}
+
+0.11.1    2026-12-10 04:58:43Z
   - A refusal says only what the agent can do. A command stopped by a `block`
     rule is refused without a request for an acknowledgement, also when an
     `ack` rule matched beside it; the text of an `ask` says that an `# ack:`
