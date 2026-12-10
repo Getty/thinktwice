@@ -280,9 +280,7 @@ detect_target() {
       ;;
     darwin)
       case $arch in
-        # A shell under Rosetta 2 on Apple silicon reports x86_64; the native Bun runs there.
-        x64) if [ "$(/usr/sbin/sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then arch=aarch64; fi ;;
-        aarch64) ;;
+        x64 | aarch64) ;;
         *) unsupported "darwin-$arch" ;;
       esac
       ;;
@@ -296,6 +294,16 @@ detect_target() {
       :
     elif slot_exists "$bun_root/$pin_version/linux-x64-baseline" || ! has_avx2; then
       target=linux-x64-baseline
+    fi
+  fi
+  # macOS x86_64: the first slot that exists of darwin-x64, then darwin-aarch64; sysctl only
+  # when neither exists (a shell under Rosetta 2 on Apple silicon gets the native Bun).
+  if [ "$target" = darwin-x64 ]; then
+    if slot_exists "$bun_root/$pin_version/darwin-x64"; then
+      :
+    elif slot_exists "$bun_root/$pin_version/darwin-aarch64" ||
+      [ "$(/usr/sbin/sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then
+      target=darwin-aarch64
     fi
   fi
 }
@@ -332,6 +340,15 @@ pin_target() {
   _r=${_r#* }
   pin_sha256=${_r%% *}
   pin_member=${_r#* }
+}
+
+# The pin line, slot, lock and staging directory of $target.
+target_paths() {
+  pin_target
+  slot=$bun_root/$pin_version/$target
+  lock_dir=$bun_root/.locks/$pin_version/$target
+  lock=$lock_dir/.install.lock
+  staging_root=$bun_root/.staging/$pin_version/$target
 }
 
 # A pin with a platforms line that does not list this platform: do nothing, exit 0.
@@ -905,6 +922,26 @@ json_string() {
 install() {
   set_install_end
   need_tools
+  install_target
+  # A linux-x64 Bun whose probe died with SIGILL (an avx2 flag the CPU does not honour: a
+  # hypervisor, a masked CPU) published nothing, and its lock is free again: the baseline
+  # build now installs under its own lock, within the same time limit, as getty-bun.ps1
+  # falls back on STATUS_ILLEGAL_INSTRUCTION. Silent, as there.
+  if [ -n "$sigill" ]; then
+    sigill=
+    target=linux-x64-baseline
+    target_paths
+    slot_state
+    case $state in
+      ready) return 0 ;;
+      mismatch) fail_mismatch ;;
+    esac
+    install_target
+  fi
+}
+
+# Installs $target into $slot under its lock $lock.
+install_target() {
   mkdir -p -- "$lock_dir" 2>/dev/null || fail "cannot create the lock directory $lock_dir"
   (: >>"$lock") 2>/dev/null || fail "cannot open the lock file $lock"
   # The lock is held only inside this group: fd 9 closes when the group ends, before
@@ -913,6 +950,7 @@ install() {
     install_locked
   } 9>>"$lock"
 }
+sigill=
 
 # Takes the exclusive flock(2) lock on fd 9, waiting at most $lock_wait seconds: exit 0
 # locked, 3 timed out, anything else failed. The lock belongs to the open file, which this
@@ -954,6 +992,12 @@ install_locked() {
     mismatch) fail_mismatch ;;
   esac
 
+  # Every entry of this target's staging directory belongs to an install that held this
+  # lock and is gone (SIGKILL, a host's group kill, a power loss): the holder's own entry
+  # does not exist yet, and no install stages without the lock. One rm of the directory
+  # the starter built, no glob; a symlink there goes, never what it points to. Silent: a
+  # leftover that resists stays for the next holder and never fails the install (k64).
+  rm -rf -- "$staging_root" 2>/dev/null
   mkdir -p -- "$staging_root" 2>/dev/null || fail "cannot create the staging directory $staging_root"
   stage=$(mktemp -d "$staging_root/XXXXXXXX" 2>/dev/null) || {
     stage=
@@ -988,8 +1032,17 @@ install_locked() {
         fail "download of $url stopped after $dl_secs s at the install's time limit (lock wait + 270 s); the partial file stays and the next start resumes it"
       fi
     fi
+    # curl -sS writes one line; wget -nv several (the URL, then the reason): its last
+    # non-blank line
     _err=
-    if [ -s "$stage/download.err" ]; then _err=$(cat -- "$stage/download.err" 2>/dev/null); fi
+    if [ -s "$stage/download.err" ]; then
+      if [ "$fetcher" = curl ]; then
+        _err=$(cat -- "$stage/download.err" 2>/dev/null)
+      else
+        # shellcheck disable=SC2016 # sed code, not shell
+        _err=$(sed -n '/[^[:space:]]/h; ${x;p;}' "$stage/download.err" 2>/dev/null)
+      fi
+    fi
     fail "download of $url failed ($fetcher exit $_rc): $(one_line "$_err")"
   fi
 
@@ -1008,8 +1061,18 @@ install_locked() {
   chmod 755 "$stage/slot/bin/bun" 2>/dev/null || fail "cannot chmod $stage/slot/bin/bun"
 
   # The same isolation as the entry's start below (main unsets BUN_OPTIONS and others).
-  _v=$("$stage/slot/bin/bun" --config=/dev/null --no-env-file --version </dev/null 2>/dev/null 9>&-) ||
+  # Exit 132 (128 + SIGILL) of linux-x64: nothing is published, staging and .installing
+  # go, and install retries with linux-x64-baseline once this group has closed the lock.
+  # The outer 2>/dev/null: dash and BusyBox sh report a Bun killed by a signal
+  # ("Illegal instruction") on the shell's own stderr, not on the probe's.
+  _v=$("$stage/slot/bin/bun" --config=/dev/null --no-env-file --version </dev/null 2>/dev/null 9>&-) 2>/dev/null || {
+    if [ "$?" -eq 132 ] && [ "$target" = linux-x64 ]; then
+      sigill=1
+      on_exit
+      return 0
+    fi
     fail "the Bun from $url does not run ($stage/slot/bin/bun --version failed); nothing was published"
+  }
   [ "$_v" = "$pin_version" ] ||
     fail "version mismatch: the Bun from $url reports '$(one_line "$_v")', pinned $pin_version; nothing was published"
 
@@ -1030,8 +1093,10 @@ install_locked() {
 
 # Downloads $url into $part with the fetcher's extra arguments "$@" (resume); _rc is the
 # fetcher's exit code. -q (first) and --no-config: no ~/.curlrc or wgetrc changes the
-# download. It gets what is left of the install's time limit (dl_secs; curl --max-time,
-# wget under timeout --foreground) and does not start with less than 30 s left. The
+# download. wget runs with -nv, not -q, so a failure leaves its reason in download.err
+# (success adds one line there, which nobody reads). It gets what is left of the
+# install's time limit (dl_secs; curl --max-time, wget under timeout --foreground) and
+# does not start with less than 30 s left. The
 # fetcher runs under watch_job. Neither holds the lock (fd 9) nor the caller's stdin,
 # stdout or stderr.
 fetch() {
@@ -1044,7 +1109,7 @@ fetch() {
     set -- curl -q -fsS -L --connect-timeout 30 --speed-limit 1024 --speed-time 60 "$@" -o "$part" "$url"
     if [ -n "$dl_secs" ]; then set -- "$@" --max-time "$dl_secs"; fi
   else
-    set -- wget --no-config -q -T 60 "$@" -O "$part" "$url"
+    set -- wget --no-config -nv -T 60 "$@" -O "$part" "$url"
     if [ -n "$dl_secs" ] && timeout_fg; then set -- timeout --foreground "$dl_secs" "$@"; fi
   fi
   "$@" </dev/null >/dev/null 2>"$stage/download.err" 9>&- &
@@ -1259,11 +1324,7 @@ fi
 
 bun_root=${home%/}/runtimes/bun # GETTY_HOME=/ gives /runtimes, not //runtimes
 detect_target
-pin_target
-slot=$bun_root/$pin_version/$target
-lock_dir=$bun_root/.locks/$pin_version/$target
-lock=$lock_dir/.install.lock
-staging_root=$bun_root/.staging
+target_paths
 
 case $cmd in
   status)

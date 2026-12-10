@@ -52,6 +52,8 @@ Revision history for thinktwice
   - A handler's cached verdict is kept per handler setting: a changed handler
     (a removed `mayAllow`, a new `parse`) is asked again at once, and a cached
     `allow` runs the command only with `mayAllow`.
+  - Runs on `@getty/agent-bun-runtime` 0.3.3 and its starters (Bun 1.4.5
+    unchanged); the starters fix several install and runtime faults.
 
 0.11.0    2026-12-07 22:36:30Z
   - First version: a PreToolUse hook on Bash that stops a command when one of
