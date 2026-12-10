@@ -1,0 +1,54 @@
+---
+class: standard
+completed: 2026-12-10T05:28:01Z
+created: 2026-12-09T02:08:48Z
+id: 37
+priority: high
+started: 2026-12-10T03:34:11Z
+status: done
+title: Auf agent-bun-runtime 0.3.3 umstellen, add-context für kaputte Konfiguration,
+  dann v0.11.1 und Katalog-Eintrag
+updated: 2026-12-10T05:28:01Z
+---
+
+Getty-Entscheidung 2026-12-09 (Hub agent-developer): thinktwice kommt erst nach runtime 0.3.3 in den Marketplace getty (Variante A). Schritte: (1) Pin @getty/agent-bun-runtime auf 0.3.3, sobald released; (2) bei kaputter Konfiguration und durchgelassenem Befehl zusätzlich add-context an den Agenten (SDK abr k84, Claude Code und Codex), nicht nur systemMessage an den Nutzer (Rest aus k24); (3) thinktwice ist Teil des Integrationstests vor 0.3.3; (4) Tag v0.11.1 auf main und Katalog-Eintrag in Getty/marketplace, beides nur mit Gettys Wort. Blockiert bis abr 0.3.3 released ist.
+
+2026-12-09, agent-bun-runtime 0.3.3 integration test (local branch it-0.3.3, candidate 1a2fd8b): thinktwice suite 624/16/0 as on main, hook-line 6x ok, deny/ask reach the model under real Claude Code 2.1.340 on Linux and on the Windows test machine (Git Bash > .cmd polyglot > powershell 5.1). With 0.3.3 the comment in src/handler.ts:77-78 and README.md:195 (SDK has no way yet to add context on PreToolUse) become wrong; add-context on PreToolUse lands at tool-result (Claude Code additionalContext; Codex in the same hookSpecificOutput).
+
+2026-12-10 Großauftrag consumer-0.3.3 (Hub): Schritt 1 SDK 0.3.3, skilletor ref v0.3.3, Starter, check-pins, dist/ (thinktwice-worker)
+
+2026-12-10 03:35 Step 1 in progress: package.json/bun.lock @getty/agent-bun-runtime 0.3.3 exact, lock integrity equals npm dist.integrity; .claude/skilletor.json ref v0.3.3, skilletor sync --scope project, starters copied from the render (sh and ps1 change, cmd unchanged; equal to the v0.3.3 tag's bootstrap/). Bun pin stays 1.4.5. Running the check next.
+
+2026-12-10 03:37 Step 1 done, tree commit-ready (not committed): package.json, bun.lock (integrity sha512-tLqvv...BmQ== = npm dist.integrity), .claude/skilletor.json ref v0.3.3, bootstrap/getty-bun.sh and .ps1 re-rendered (equal to skilletor render and to v0.3.3 bootstrap/; .cmd unchanged), dist/hook.js rebuilt (SDK writeFd instead of Bun.write, PreToolUse tool-result placement). Linux x64: typecheck ok, bun test 624 pass/16 skip (Windows-only)/0 fail, also on the rebuilt dist/; second build same bytes; frozen install ok; hook-line.ts 6x ok (sh=dash, bash); fresh-render step with skilletor 0.11.0 (CI commit) ok; check-pins ok. macOS and Windows not run. No thinktwice workaround for the SDK 4 KB append fix existed. For the release-manager: Changes {{$NEXT}} still says SDK 0.3.1; docs/handoff.md lines 45-47 name 0.3.1. Card stays in-progress: next step add-context.
+
+Review Schritt 1: READY (thinktwice-reviewer). Linux x64 (macOS, Windows nicht gelaufen). Check grün: typecheck, 624 pass/16 skip (Windows)/0 fail, build; dist/ = frische Bytes, auch aus leerem dist/. frozen install ok, hook-line 6/6 (sh, bash), check-pins ok. Starter = frischer Render = bootstrap/ am Tag v0.3.3. bun.lock-Integrity = npm. Schritt: Commit (thinktwice-release-manager).
+
+Step 1 committed as 4cb3b38 (SDK 0.3.3, starters v0.3.3, dist/ rebuilt, Changes runtime line). Check on Linux x64: typecheck ok, 624 pass / 16 skip (Windows) / 0 fail, build with dist/ unchanged. Not pushed. Open: add-context, 0.11.1.
+
+Correction: step 1 commit is now 7468b16 (amended; replaces the earlier hash). The runtime line is in {{$NEXT}}, the released 0.11.0 entry is as before. Not pushed.
+
+Commit Schritt 1: 7468b16 (amend; Changes-Zeile jetzt in {{$NEXT}}, 0.11.0-Eintrag unverändert). Schritt 2: rote Tests add-context bei kaputter Konfiguration (thinktwice-test-writer).
+
+Step 2 red tests (test-writer), Linux x64: test/hook.test.ts describe 'a broken file: add-context for the agent (k37)' (effects level via makeHandler plus encoded JSON, Claude Code and Codex: no hit, acked, handler allow, deny without add-context, ask on Claude Code with add-context, Codex ask as deny, several files, no-broken-file regression); existing 'Object.keys(out) == [systemMessage]' claims in hook.test.ts (3x Claude, 1x Codex) and test/entry.test.ts changed to the new claim via expectContext(). Red because the handler returns only notify-user (no hookSpecificOutput.additionalContext). entry.test.ts is red until src is changed AND dist/ rebuilt. Open in spec: exact wording of the sentence; tests pin only 'tell the user', 'not change/edit/modify', 'unless the user asks' and that the text starts with the systemMessage verbatim.
+
+Schritt 2: Fix (thinktwice-worker).
+
+2026-12-10 03:57 Step 2 fix done (not committed), Linux x64: src/handler.ts returns add-context {audience model, placement tool-result, text = brokenNotice + newline + CONTEXT_NOTE 'Tell the user about it; do not change thinktwice's configuration files unless the user asks you to.'} beside notify-user for a passed command (no hit, acked, handler allow) and for a Claude Code ask; deny and Codex ask->deny keep the notice in the reason only. Comment in handler.ts corrected; README Configuration (broken file) rewritten, the 2.1.339 live paragraph kept and marked as before add-context, 'additionalContext not yet run live'; skills/thinktwice 'The hook itself fails' updated. Version 0.11.1 in package.json and src/version.ts. Check green: 692 pass / 16 skip (Windows-only) / 0 fail on rebuilt dist/, second build identical, check-pins ok, hook-line 6/6 (sh=dash, bash). macOS/Windows not run. Open: live run of add-context (later step).
+
+Schritt 3: Review (thinktwice-reviewer) und parallel Live-Lauf add-context mit echtem Claude Code -p haiku und Codex (thinktwice-test-writer).
+
+Review Schritt 3 (thinktwice-reviewer): READY_WITH_NITS, Linux x64. Check grün 692/16 skip/0, dist/ = frischer Build, check-pins ok, hook-line 6/6. Nits: handler.ts:51 'Fix the file' vor CONTEXT_NOTE liest sich als Auftrag an den Agenten; Skill SKILL.md:213 und Kontextsatz geben die Erlaubnis in zwei Formulierungen.
+
+Live 2026-12-10 (thinktwice-test-writer), Linux x64, isolierte Homes, Zugangsdaten-Kopien per shred -u, kein Token-Refresh: Claude Code 2.1.341 haiku -p und codex-cli 0.153.4 je a) kaputte Datei + echo hello: systemMessage + additionalContext, Modell zitiert den Kontext wörtlich, nur Bash-Aufrufe (kein Edit/Write der Datei); b) ack-Ablehnung: Hinweis nur im Grund, kein additionalContext; c) ohne kaputte Datei: keine Ausgabe. Kosten Claude ~USD 0.013 gesamt. Alle PASS.
+
+2026-12-10 04:17 Review nits (thinktwice-worker), not committed: src/handler.ts CONTEXT_NOTE now 'That fix is the user's: tell the user about it; do not change thinktwice's configuration files unless the user asks you to (a task about that file counts).' The user's systemMessage text unchanged (context still starts with it verbatim). skills/thinktwice/SKILL.md (The hook itself fails) and README (Configuration, broken file) use the same wording; the old 'when the user asks or the file is part of your task' is gone. Full check follows.
+
+2026-12-10 04:19 Nits done, not committed (Linux x64; macOS/Windows not run): src/handler.ts:56-58 CONTEXT_NOTE, README.md:194-196, skills/thinktwice/SKILL.md:212-215, one wording. dist/hook.js rebuilt with it. Check in temporary homes: typecheck ok, 890 pass / 16 skip (Windows-only) / 0 fail also on rebuilt dist/, second build identical, check-pins ok, hook-line 6/6. Card stays in-progress (v0.11.1 tag and catalog entry are later steps).
+
+Review Nachbesserung Wortlaut: READY (Linux x64). Nit: README.md:196 nicht umbrochen.
+
+Schritt: Commit (thinktwice-release-manager).
+
+Commits: 7468b16 (SDK 0.3.3), 7ccd53e (add-context for a broken file, CONTEXT_NOTE, version 0.11.1 with dist/), a1e15ed (Changes stamped 0.11.1). Remaining: tag v0.11.1 and the getty marketplace entry, hub session with Getty's word. Left in review.
+
+2026-12-10 05:27 Tag v0.11.1 (a1e15ed), GitHub release, Katalog Getty/marketplace mit ref v0.11.1 (Hub, 2026-12-10).
