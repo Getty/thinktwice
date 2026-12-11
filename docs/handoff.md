@@ -45,9 +45,9 @@ rebuild as a plugin on getty-bun, with handlers added.
 ## Decisions taken
 
 - SDK pin `@getty/agent-bun-runtime` exactly, from npm, with `bun.lock`;
-  `.claude/skilletor.json` names the same tag as `ref` (k1, 2026-12-06). Since 2026-12-10:
-  0.3.3 / `v0.3.3` (k37).
-- Starters: rendered from agent-bun-runtime at that tag, v0.3.3 (pin 1.4.5, no platforms
+  `.claude/skilletor.json` names the same tag as `ref` (k1, 2026-12-06). Since 2026-12-11:
+  0.3.4 / `v0.3.4` (0.3.3 before, k37).
+- Starters: rendered from agent-bun-runtime at that tag, v0.3.4 (pin 1.4.5, no platforms
   line).
 - Hook line: the `.cmd` polyglot with `run`, timeout 600. The handler timeout is capped
   at 100 s.
@@ -92,7 +92,8 @@ No work on that server or for its tool remains (Getty, 2026-12-06).
 4. Codex: the entry already takes `codex` (an `ask` becomes a deny there); manifest, hook
    file and marketplace entry are missing (k7; Getty 2026-12-08: not needed for now).
 5. Publish: `Getty/thinktwice` is public since 2026-12-06. v0.11.0 is tagged; 0.11.1
-   (SDK 0.3.3, add-context for a broken file, k37) is stamped locally; its tag and the entry
+   (SDK 0.3.3, add-context for a broken file, k37) and 0.11.2 (SDK 0.3.4, starters with
+   https-only redirects) are stamped locally; their tags and the entry
    in the `getty` marketplace (`.claude-plugin/marketplace.json`, README table and install
    lines) are the hub session's, with Getty's word (agent-developer k17).
 
