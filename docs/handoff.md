@@ -78,13 +78,12 @@ rebuild as a plugin on getty-bun, with handlers added.
 These points are karr cards now (`karr board`); the list keeps their background.
 No work on that server or for its tool remains (Getty, 2026-12-06).
 
-1. Live check of an HTTP handler against an OpenAI-compatible endpoint (k6; none without
-   a key was reachable on 2026-12-08 and 2026-12-10, a local proxy to an account the card
-   does not name was left alone; Getty decides how to go on; `parse: "json"` ran against
-   a local stub only). The MCP handler ran live on 2026-12-08 against the hub's MCP hub
-   and a local stdio server, in a headless session too (k6 notes). The reasonPath question
-   is decided: `parse: "json"`. k32 (a cached `allow` and a later `mayAllow: false`) is
-   fixed in `46bc127`.
+1. Done (k6): the HTTP handler is checked against a local OpenAI-compatible test server
+   that `test/handlers.openai.test.ts` starts itself (no model, no credentials; Getty,
+   2026-12-11), with and without `parse: "json"`, errors through `onError`. The MCP handler
+   ran live on 2026-12-08 against the hub's MCP hub and a local stdio server, in a headless
+   session too (k6 notes). The reasonPath question is decided: `parse: "json"`. k32 (a
+   cached `allow` and a later `mayAllow: false`) is fixed in `46bc127`.
 2. `README.md`, `skills/thinktwice/SKILL.md` (writing rules and handlers, what to do when
    a command was stopped), a setup skill per `getty-bun-integration`.
 3. `.github/workflows/ci.yml` runs Linux, macOS and Windows (job `windows` since k13) and
