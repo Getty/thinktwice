@@ -1,0 +1,48 @@
+---
+claimed_at: 2026-12-11T05:17:40Z
+claimed_by: main
+class: standard
+completed: 2026-12-11T05:17:44Z
+created: 2026-12-06T17:07:17Z
+depends_on:
+- 5
+id: 6
+priority: medium
+started: 2026-12-08T05:48:06Z
+status: done
+tags:
+- live
+- handlers
+title: Live-Test der Handler (MCP und HTTP) und reasonPath-Entscheidung
+updated: 2026-12-11T05:18:09Z
+---
+
+MCP-Handler gegen einen echten Server (MCP-Hub 127.0.0.1:3081), HTTP-Handler gegen einen OpenAI-kompatiblen Endpunkt. Offen: ein String an reasonPath, der zu einem Objekt mit decision/reason dekodiert, wie eine direkte Antwort lesen? needs: Gettys Entscheidung. Schluessel nennt die Karte nicht: blocken und fragen.
+
+2026-12-08 05:48 Schritt: MCP-Handler live gegen den MCP-Hub 127.0.0.1:3081 (am 2026-12-08 erreichbar), HTTP nur ohne Schlüssel; reasonPath: Befund, keine Entscheidung (thinktwice-test-writer)
+
+2026-12-08 05:56 Live 2026-12-08: MCP (streamable HTTP) gegen MCP-Hub :3081/hub mit hub_status und stdio gegen mcp-wiki (ohne Schlüssel): Anfrage, reasonPath, Cache, onError (ack/block/allow), Hook über Starter (warm 0.26-0.32 s) und eine claude-p-Sitzung laufen wie dokumentiert. Nicht prüfbar: Session-Header/DELETE (Hub zustandslos). HTTP: kein Endpunkt ohne Schlüssel auf 11434/1234/8080/8000, nicht getestet. reasonPath: JSON in choices.0.message.content wird immer ack mit rohem JSON als Grund (auch deny/allow+mayAllow). Optionen: Status quo / implizit dekodieren / parse:"json" pro Handler (Empfehlung) / decisionPath in dekodierten Inhalt. Wartet auf Gettys Entscheidung.
+
+2026-12-08 Getty-Entscheidung (Hub agent-developer k17): Option 3, parse: "json" je Handler; allow bleibt an mayAllow; Hinweis 'set reasonPath for other formats' aus dem Stopptext; Doku an einer Stelle. Entwurf (Hauptagent): parse json braucht reasonPath oder decisionPath (beide → gleicher Pfad), String dort einmal dekodiert und wie direkte Antwort gelesen; kein JSON → onError; keine Code-Zäune raten. HTTP live weiter ohne Endpunkt. Schritt 1: rote Tests (test-writer).
+
+Schritt 1 (rote Tests): test/handlers.test.ts Block 'parse: json' (19 Tests: Dekodierung, mayAllow ueber HTTP, Fehlerfaelle -> HandlerError/onError, Config-Fehler, Fehlertext ohne reasonPath, Rueckwaertskompatibilitaet) und test/mcp.test.ts (1 Test). Linux, bun 1.4.5: 20 rot aus fachlichem Grund (Feature fehlt), 599 gruen. Typecheck rot nur wegen Handler.parse (Typ fehlt in src/types.ts, Worker). Nicht committet.
+
+Schritt 1 erledigt: 20 rote Tests (handlers, mcp). Schritt 2: Fix (worker).
+
+2026-12-08 15:46 Schritt 2 (Fix, thinktwice-worker): Handler.parse ('json') in src/types.ts; compileHandler prueft parse (nur 'json', braucht reasonPath oder decisionPath, beide gleich); interpret(): mit parse json Wert am Pfad, String einmal JSON.parse, sonst HandlerError -> onError, dann wie direkte Antwort; allow weiter nur mit mayAllow; Fehlertext ohne 'set reasonPath for other formats'. Doku: README Handlers/http (OpenAI-Beispiel mit parse json, response_format, ohne parse = ack, Abwaegung Prompt-Injection) und Tabelle; skills/thinktwice ein Verweis; examples/ ohne Handler, unveraendert. Check Linux x64, bun 1.4.5: typecheck gruen, 619/619 pass (0 skip), build, 619/619 erneut, dist/ bei zweitem Build gleich. Nicht committet.
+
+2026-12-08 15:46 Fix fertig: parse json (types, config, handlers), README + Skill-Verweis, dist/ gebaut. Check gruen: typecheck, 619/619, build, 619/619. Nicht committet.
+
+Part parse json committed f0957f2 (release-manager). Check linux-x64: typecheck ok, 619 pass 0 fail, build ok, dist unchanged. Not pushed. Card stays open.
+
+2026-12-10: Live-Lauf prüft erneut, ob ein OpenAI-kompatibler Endpunkt ohne Schlüssel erreichbar ist (thinktwice-test-writer).
+
+2026-12-10 probe (test-writer), Linux x64: GET /v1/models on every loopback listener (11434, 1234, 8080, 8000, 3081 and all others open): no local-model endpoint (no Ollama/LM Studio/llama.cpp). One answers 200 with an OpenAI-style list: a local proxy on one port that lists claude-* and gpt-* models tagged (codex), i.e. it forwards to the Codex account login. That needs an account the card does not name, so not used and no request sent beyond the model list. HTTP handler live still not run. Needs Getty: either allow that proxy (and a model), or a local model server, or leave HTTP as tested against the stub only.
+
+2026-12-10 (Hauptagent): HTTP live weiter offen. Kein lokaler Modellserver ohne Schlüssel; der einzige OpenAI-artige Listener ist ein Proxy auf ein Konto, das die Karte nicht nennt, daher nicht benutzt. Nächster Schritt: Getty entscheidet (Proxy erlauben + Modell nennen, echten lokalen Server nennen, oder HTTP bleibt bei den Stub-Tests).
+
+2026-12-11 05:12 Getty 2026-12-11: HTTP-Handler wird gegen einen lokalen OpenAI-kompatiblen Testserver geprüft, den der Test selbst startet (kein echtes Modell, keine Zugangsdaten); mit und ohne parse: json, Fehlerfälle über onError. Danach k6 auf done, wenn MCP- und HTTP-Seite belegt sind. Schritt 1: Test (test-writer).
+
+2026-12-11 05:14 2026-12-11 Schritt 1 (test-writer): test/handlers.openai.test.ts, 40 Tests gegen einen selbst gestarteten Bun.serve auf 127.0.0.1:0 mit POST /v1/chat/completions (prueft Methode, Pfad, Content-Type, Authorization per ${OPENAI_API_KEY}, JSON-Body mit model/messages, json_object ohne Wort JSON -> 400; antwortet im chat.completion-Format). Belegt: Request-Gestalt; ohne parse Klartext/JSON-String = ack mit Rohtext; parse json: deny/allow(+mayAllow)/ask/ack/nur reason; Fehler 500, 401 (falscher/fehlender Schluessel), kaputtes/abgeschnittenes JSON, HTML-Body, leere choices, Content kein JSON/Code-Zaun/ohne decision+reason/unbekannte Entscheidung, Timeout, response_format 400, nicht erreichbarer Port, je mit onError ack/block/allow; evaluate() (4) und Hook-Pfad main()+makeHandler()+Config-Datei (4). Linux x64, bun 1.4.5: typecheck ok, 1021 pass / 16 skip (nur Windows-Tests der Bestandsdateien) / 0 fail, build ok, dist/ unveraendert. Mutationen (Auth-Pruefung aus, deny/allow/hook-Erwartung gedreht, response_format-Pruefung aus) lassen 1-5 Tests scheitern, zurueckgenommen. Alle gruen: kein roter Test, weil der Code (parse json, f0957f2) schon da ist. Nicht committet. macOS/Windows nicht gelaufen.
+
+2026-12-11 05:17 2026-12-11 Committed 25155d7 (release-manager): test/handlers.openai.test.ts, 40 tests. MCP side live 2026-12-08 (notes above), HTTP side shown by the local OpenAI-compatible test server. Review READY_WITH_NITS, nits left open. Check Linux x64 bun 1.4.5: typecheck, tests, build green, dist/ unchanged; macOS/Windows not run. Not pushed.
