@@ -1,0 +1,64 @@
+{"action":"edit","agent":"thinktwice-test-writer","detail":"review","task_id":38,"ts":"2026-12-10T04:45:07Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":38,"ts":"2026-12-10T04:45:28Z"}
+{"action":"edit","agent":"thinktwice-worker","detail":"review","task_id":38,"ts":"2026-12-10T04:45:34Z"}
+{"action":"handoff","agent":"thinktwice-worker","detail":"review","task_id":38,"ts":"2026-12-10T04:47:06Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":21,"ts":"2026-12-10T04:48:15Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":21,"ts":"2026-12-10T04:48:21Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":26,"ts":"2026-12-10T04:48:28Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":26,"ts":"2026-12-10T04:48:35Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":27,"ts":"2026-12-10T04:48:42Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":27,"ts":"2026-12-10T04:48:49Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":29,"ts":"2026-12-10T04:48:56Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":29,"ts":"2026-12-10T04:49:02Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":31,"ts":"2026-12-10T04:49:09Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":31,"ts":"2026-12-10T04:49:16Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":34,"ts":"2026-12-10T04:49:22Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":34,"ts":"2026-12-10T04:49:28Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":38,"ts":"2026-12-10T04:49:34Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":38,"ts":"2026-12-10T04:49:40Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"in-progress","task_id":36,"ts":"2026-12-10T04:49:47Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"in-progress","task_id":36,"ts":"2026-12-10T04:49:53Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":17,"ts":"2026-12-10T04:50:00Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":17,"ts":"2026-12-10T04:50:06Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":37,"ts":"2026-12-10T04:50:12Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":37,"ts":"2026-12-10T04:50:18Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":21,"ts":"2026-12-10T04:59:12Z"}
+{"action":"move","agent":"thinktwice-release-manager","detail":"done","task_id":21,"ts":"2026-12-10T04:59:18Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":26,"ts":"2026-12-10T04:59:24Z"}
+{"action":"move","agent":"thinktwice-release-manager","detail":"done","task_id":26,"ts":"2026-12-10T04:59:29Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":29,"ts":"2026-12-10T04:59:35Z"}
+{"action":"move","agent":"thinktwice-release-manager","detail":"done","task_id":29,"ts":"2026-12-10T04:59:42Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":31,"ts":"2026-12-10T04:59:48Z"}
+{"action":"move","agent":"thinktwice-release-manager","detail":"done","task_id":31,"ts":"2026-12-10T04:59:54Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":34,"ts":"2026-12-10T04:59:59Z"}
+{"action":"move","agent":"thinktwice-release-manager","detail":"done","task_id":34,"ts":"2026-12-10T05:00:06Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":38,"ts":"2026-12-10T05:00:12Z"}
+{"action":"move","agent":"thinktwice-release-manager","detail":"done","task_id":38,"ts":"2026-12-10T05:00:19Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":27,"ts":"2026-12-10T05:00:34Z"}
+{"action":"move","agent":"thinktwice-release-manager","detail":"done","task_id":27,"ts":"2026-12-10T05:00:40Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"in-progress","task_id":36,"ts":"2026-12-10T05:00:47Z"}
+{"action":"move","agent":"thinktwice-release-manager","detail":"done","task_id":36,"ts":"2026-12-10T05:00:54Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":17,"ts":"2026-12-10T05:01:01Z"}
+{"action":"move","agent":"thinktwice-release-manager","detail":"done","task_id":17,"ts":"2026-12-10T05:01:07Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"review","task_id":37,"ts":"2026-12-10T05:01:14Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":37,"ts":"2026-12-10T05:01:22Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":39,"ts":"2026-12-10T05:11:02Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":37,"ts":"2026-12-10T05:27:32Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":37,"ts":"2026-12-10T05:28:01Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":40,"ts":"2026-12-10T06:33:22Z"}
+{"action":"move","agent":"thinktwice-test-writer","detail":"in-progress","task_id":40,"ts":"2026-12-10T06:33:51Z"}
+{"action":"edit","agent":"thinktwice-test-writer","detail":"in-progress","task_id":40,"ts":"2026-12-10T06:34:17Z"}
+{"action":"handoff","agent":"thinktwice-test-writer","detail":"review","task_id":40,"ts":"2026-12-10T06:34:24Z"}
+{"action":"move","agent":"thinktwice-reviewer","detail":"review","task_id":40,"ts":"2026-12-10T06:35:53Z"}
+{"action":"edit","agent":"thinktwice-reviewer","detail":"review","task_id":40,"ts":"2026-12-10T06:36:05Z"}
+{"action":"handoff","agent":"thinktwice-reviewer","detail":"review","task_id":40,"ts":"2026-12-10T06:36:11Z"}
+{"action":"move","agent":"thinktwice-release-manager","detail":"done","task_id":40,"ts":"2026-12-10T06:37:03Z"}
+{"action":"edit","agent":"thinktwice-release-manager","detail":"done","task_id":40,"ts":"2026-12-10T06:37:09Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":39,"ts":"2026-12-10T06:50:54Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":39,"ts":"2026-12-10T18:19:25Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":7,"ts":"2026-12-11T04:51:38Z"}
+{"action":"edit","agent":"main","detail":"in-progress","task_id":6,"ts":"2026-12-11T05:12:23Z"}
+{"action":"edit","agent":"main","detail":"in-progress","task_id":6,"ts":"2026-12-11T05:14:31Z"}
+{"action":"edit","agent":"main","detail":"in-progress","task_id":6,"ts":"2026-12-11T05:17:40Z"}
+{"action":"move","agent":"main","detail":"done","task_id":6,"ts":"2026-12-11T05:17:44Z"}
+{"action":"edit","agent":"main","detail":"done","task_id":6,"ts":"2026-12-11T05:18:09Z"}
