@@ -1,0 +1,21 @@
+---
+class: standard
+created: 2026-12-06T17:07:23Z
+depends_on:
+- 5
+id: 7
+priority: medium
+status: backlog
+tags:
+- codex
+title: 'Codex-Anbindung: Manifest, Hook-Datei, Marketplace-Eintrag'
+updated: 2026-12-11T04:51:38Z
+---
+
+Der Entry nimmt codex schon (ask wird dort deny). Fehlen: .codex-plugin/plugin.json, Hook-Datei, Eintrag im Marketplace (Skill codex-plugin-engineering). Marketplace-Teil als Karte im Hub.
+
+Getty 2026-12-08: Codex brauchen wir erstmal nicht, ausgeklammert.
+
+2026-12-10 Befunde aus dem Codex-Live-Lauf für k37 (codex-cli 0.153.4), für die spätere Anbindung: Codex überspringt einen nicht vertrauten Hook ohne Fehler (Lauf mit --dangerously-bypass-hook-trust im temporären CODEX_HOME); bootstrap/getty-bun.sh hat Modus 644 (wie upstream), die Hook-Zeile braucht 'sh …/getty-bun.sh'; 'getty-bun.sh run' nimmt den Entry relativ zur Plugin-Wurzel. Stand: ausgeklammert (Getty 2026-12-08); nächster Schritt erst mit Gettys Wort.
+
+2026-12-11 04:51 Getty 2026-12-11: Codex-Anbindung bleibt erstmal draußen, kein Bedarf.
