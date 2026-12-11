@@ -1,6 +1,8 @@
 Revision history for thinktwice
 
 {{$NEXT}}
+
+0.11.2    2026-12-11 04:23:11Z
   - Runs on `@getty/agent-bun-runtime` 0.3.4 and its starters: both follow only
     https redirects from an https mirror; getty-bun.sh names a missing `uname`
     under Git Bash.
