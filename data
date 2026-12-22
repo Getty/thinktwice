@@ -1,0 +1,31 @@
+---
+claimed_at: 2026-12-22T20:18:08Z
+claimed_by: thinktwice
+class: standard
+completed: 2026-12-22T20:18:08Z
+created: 2026-12-22T19:18:54Z
+id: 42
+priority: high
+started: 2026-12-22T20:18:08Z
+status: done
+tags:
+- windows
+title: PowerShell-Werkzeug von Claude Code prüfen wie Bash
+updated: 2026-12-22T20:18:08Z
+---
+
+Belegt (Claude Code 2.1.354, Windows 11, Haiku, 2026-12-22, Hook-Eingabe mitgeschrieben): das Werkzeug heißt `PowerShell`, steht neben `Bash`, tool_input.command + description wie bei Bash. Haiku nimmt es für Windows-Aufgaben von sich aus; mit CLAUDE_CODE_USE_POWERSHELL_TOOL=0 gibt es nur Bash. Ohne Git Bash gibt es laut Doku nur PowerShell. hooks/hooks.json greift nur bei Bash, PowerShell läuft ungeprüft.
+
+Fertig ist:
+- hooks/hooks.json: matcher `Bash|PowerShell`, sonst unverändert (onFailure bleibt block). Codex-Hooks unverändert.
+- src/handler.ts nimmt beide Werkzeuge an; Context trägt das Werkzeug (`tool?: "Bash" | "PowerShell"`, fehlt = Bash). Log-Eintrag und Handler-Payload tragen `tool`; der Verdict-Cache trennt die Werkzeuge.
+- Ack-Zeilen gelten unverändert. Heredoc-Ausnahme nur für Bash; unter PowerShell wird immer der ganze Text ohne Ack-Zeilen geprüft, Here-Strings eingeschlossen.
+- `commands` einer Regel greifen unter PowerShell ohne Groß/klein und auch als `git.exe push`, `npm.cmd publish`, `& "C:\Program Files\Git\cmd\git.exe" push`. Unter Bash exakt wie bisher. `pattern`/`unless` bleiben, wie sie geschrieben sind.
+- Der Text "too long to check" nennt unter PowerShell keinen Heredoc, sondern das Datei-Werkzeug.
+- `thinktwice check --powershell` prüft einen Befehl als PowerShell-Befehl.
+
+2026-12-22 19:21 Failing tests written (test-writer): test/{core,handlers,cli,hook,hooks}.test.ts and test/fixtures/pre-tool-use.powershell.json. Linux: 1048 pass, 43 fail, 16 skip; typecheck fails only on the missing tool field/argument. Next step: thinktwice-worker implements; .github/scripts/hook-line.ts line 51 filters matcher === "Bash" and must follow the new matcher; build dist/ before test/hooks.test.ts can turn green.
+
+2026-12-22 19:27 Implemented (thinktwice-worker): src/{core,cli,handler,handlers,types}.ts, hooks/hooks.json, .github/scripts/hook-line.ts (new matcher, also a PowerShell payload), dist/ rebuilt (second build identical). Linux x64: typecheck ok; hook-line.ts ok (sh, bash); full suite 1110 pass, 2 fail, 16 skip. Both failures come from k43, not from this card: test/cli.test.ts:212 and test/entry.test.ts:187 expect '8 rules', examples/thinktwice.json now has 11; test-writer updates them. Also found, already there before: a commands entry of two words takes quadratic time on 'git -a git -a ...' (32 KiB: about 2.7 s Bash, about 2 s PowerShell). Not run: Windows, macOS. Next: the count in the two tests, then review; docs in k44.
+
+2026-12-22 20:18 Committed in 756aa57 (local, not pushed).
