@@ -35,22 +35,26 @@ Without such words: do not acknowledge. Tell the user what you would run and why
 
 ## Install
 
-From a checkout (nothing to build, `dist/` is committed):
-
-```sh
-git clone https://github.com/Getty/thinktwice.git
-claude --plugin-dir ./thinktwice
-```
-
-Getty's marketplace takes thinktwice in with its first release (0.11.0, not out yet); then,
-in Claude Code:
+In Claude Code, from Getty's marketplace:
 
 ```
 /plugin marketplace add https://github.com/Getty/marketplace.git
 /plugin install thinktwice@getty
 ```
 
-and start a new session.
+Then start a new session.
+
+The marketplace installs the latest release, 0.11.2; this README describes `main`, which is
+ahead of it. Not in 0.11.2: the Codex plugin, the install of Bun at session start, and
+blocking when the hook itself fails (in 0.11.2 the command then runs unchecked). See
+[Changes](Changes).
+
+To run `main` from a checkout (nothing to build, `dist/` is committed):
+
+```sh
+git clone https://github.com/Getty/thinktwice.git
+claude --plugin-dir ./thinktwice
+```
 
 Without a configuration file thinktwice does nothing. Write the starter rules
 ([`examples/thinktwice.json`](examples/thinktwice.json)) and test them:
