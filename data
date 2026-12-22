@@ -1,0 +1,48 @@
+---
+class: standard
+created: 2026-12-06T17:07:23Z
+depends_on:
+- 5
+id: 7
+priority: medium
+started: 2026-12-22T02:02:08Z
+status: todo
+tags:
+- codex
+title: 'Codex-Anbindung: Manifest, Hook-Datei, Marketplace-Eintrag'
+updated: 2026-12-22T04:25:07Z
+---
+
+Der Entry nimmt codex schon (ask wird dort deny). Fehlen: .codex-plugin/plugin.json, Hook-Datei, Eintrag im Marketplace (Skill codex-plugin-engineering). Marketplace-Teil als Karte im Hub.
+
+Getty 2026-12-08: Codex brauchen wir erstmal nicht, ausgeklammert.
+
+2026-12-10 Befunde aus dem Codex-Live-Lauf für k37 (codex-cli 0.153.4), für die spätere Anbindung: Codex überspringt einen nicht vertrauten Hook ohne Fehler (Lauf mit --dangerously-bypass-hook-trust im temporären CODEX_HOME); bootstrap/getty-bun.sh hat Modus 644 (wie upstream), die Hook-Zeile braucht 'sh …/getty-bun.sh'; 'getty-bun.sh run' nimmt den Entry relativ zur Plugin-Wurzel. Stand: ausgeklammert (Getty 2026-12-08); nächster Schritt erst mit Gettys Wort.
+
+2026-12-11 04:51 Getty 2026-12-11: Codex-Anbindung bleibt erstmal draußen, kein Bedarf.
+
+2026-12-22 02:02 Getty 2026-12-22 (Auftrag agent-developer k45) nimmt die Karte wieder auf: Manifest und Hook-Datei; den Marketplace-Eintrag nur als Vorschlag im Bericht. Entwurf (Hauptsitzung): .codex-plugin/plugin.json (name, version gleich package.json, description, author, homepage, license, skills ./skills/, hooks ./hooks/codex-hooks.json). hooks/codex-hooks.json: SessionStart 'ensure'; PreToolUse/Bash 'run-ready dist/hook.js codex || exit 2' und daneben 'ensure', alle timeout 600, je mit commandWindows über getty-bun.ps1. '|| exit 2' statt onFailure block: Exit 2 blockiert auf jeder Codex-Version, 0.153.4 ignoriert onFailure, und ab 0.173 zählt ein Trust-Fehler als Hook-Fehler und sperrte nach jedem Update jeden Bash-Befehl bis zur Hook-Prüfung. Ein Timeout bleibt dort offen, ebenso ein Starter-Fehler unter Windows (|| gibt es in PowerShell 5.1 nicht). Ob onFailure block dazukommt, entscheidet Getty.
+
+2026-12-22 02:14 Entwurf geändert nach Messung (codex-cli 0.153.4 und 0.159.3, Mock-Modell): '|| exit 2' allein genügt nicht, Exit 2 ohne stderr gilt als Hook-Fehler und der Befehl läuft. Die POSIX-Zeile des Guards wird: sh "${PLUGIN_ROOT}/bootstrap/getty-bun.sh" run-ready dist/hook.js codex || { echo 'thinktwice: the check itself failed, so the command was not run' >&2; exit 2; }. In src/hook.ts gilt für codex onFailure closed, damit Fehler im Entry auch über commandWindows mit 2 enden. Trust: ab Codex 0.164 macht jede geänderte Plugin-Datei die Hooks 'modified', bis zur Prüfung in /hooks läuft Bash dann ungeprüft (laut Beleg von agent-bun-runtime).
+
+2026-12-22 02:16 Fehlschlagende Tests liegen uncommittet im Baum: test/codex-hooks.test.ts, gemeinsame Hilfen in test/lib/hook-lines.ts, test/hooks.test.ts darauf umgestellt. 'bun test ./test/hooks.test.ts ./test/codex-hooks.test.ts' (Linux x64, Bun 1.4.5): 8 pass, 13 fail; typecheck grün. Rot: 12 wegen fehlender .codex-plugin/plugin.json bzw. hooks/codex-hooks.json, 1 weil dist/hook.js codex bei ungültigem stdin 1 statt 2 liefert. Nächster Schritt: Worker (Manifest, Hook-Datei, src/hook.ts, dist/).
+
+2026-12-22 02:19 Worker, uncommittet im Baum: .codex-plugin/plugin.json, hooks/codex-hooks.json, src/hook.ts (codex: onFailure closed), dist/hook.js, README und skills/thinktwice (Codex), hook-line.ts prüft auch die Codex-Zeilen (deny, ensure). Linux x64, Bun 1.4.5: typecheck grün, test ./test/ 1042 pass, 16 skip, 0 fail; hook-line.ts grün unter sh und bash. Kaputte Konfiguration unter codex: übersprungen (Exit 0), nur mit THINKTWICE_ON_FAILURE=closed Exit 2. Befund gegen die Notiz von 02:14: Exit 2 über commandWindows blockiert nicht. Codex startet die Zeile mit PowerShell -Command, das jeden Fehlercode zu 1 macht (gemessen mit pwsh 7.4.2 unter Linux; mit angehängtem '; exit $LASTEXITCODE' bleibt 2). Unter Windows bleibt damit jeder Hook-Fehler offen; README und Skill sagen das so. Offen: Entscheidung dazu, Live-Lauf, Review.
+
+2026-12-22 02:23 Live-Lauf (Linux x64, Bun 1.4.5, codex-cli 0.153.4 und 0.175.0, Mock-Modell, ohne Netz/Login, unshare -rn; Beweis Markerdatei + function_call_output), Ergebnis je Version gleich:
+A gesund, freigegeben: harmlos läuft; block-Regel: 'Command blocked by PreToolUse hook ... [probe] blocked', nicht gelaufen. B Entry wirft: blockiert (Fehler + 'the check itself failed'). C Entry exit 1 still: blockiert. D Slot beschädigt (leeres bin/bun): blockiert ('does not match the pin'). E Slot fehlt, Mirror unerreichbar: läuft (ensure Failed). F nicht freigegeben: läuft, Hooks 'untrusted', keine Hook-Zeile.
+G (0.175.0): nach Freigabe blockiert die Regel; nach erneutem 'plugin add' mit geändertem dist/hook.js + Version 0.11.3 alle drei Hooks 'modified', 'PreToolUse Failed', Befehl läuft ungeprüft. Ebenso nur Versionsänderung in plugin.json, nur dist/hook.js bei gleicher Version, und approval_policy=never.
+H: Skill thinktwice:thinktwice steht in der ersten Modell-Anfrage (beide Versionen).
+Außerdem Kommentar in test/codex-hooks.test.ts (Windows: aus Exit 2 wird 1) berichtigt; typecheck grün, die Datei 14 pass, 0 fail.
+
+2026-12-22 02:25 Text: README, Abschnitt Codex: Live-Lauf eingetragen (codex exec, codex-cli 0.153.4 und 0.175.0, Linux x64, Mock-Modell, lokaler Test-Marketplace; Ergebnisse, 'modified' nach jeder Dateiänderung auf 0.175.0, nicht Gelaufenes: TUI, echtes Modell, macOS, Windows, Timeout); überholte Sätze berichtigt, auch 'Not yet run' im Laufzeit-Abschnitt; CI-Absatz umbrochen. skills/thinktwice/references/runtime.md: Meldung 'hook: PreToolUse Failed' ergänzt. Nur Text, Prüfung nicht erneut gelaufen. Uncommittet.
+
+2026-12-22 02:30 Review (thinktwice-reviewer): CHANGES_NEEDED, ein Satz in skills/thinktwice/SKILL.md:208-213 (Umgehungsverbot muss für jeden Fehler gelten). Volle Prüfung grün auf Linux x86_64 (1042 pass, 16 skip, 0 fail; hook-line.ts 14/14; dist/ gleich). Windows-Lücke wird eigene Karte.
+
+2026-12-22 02:30 Worker, zwei Review-Korrekturen, uncommittet: skills/thinktwice/SKILL.md, Umgehungsverbot gilt jetzt für jeden Hook-Fehler, Ausnahme nur der zu große Befehl; .github/workflows/ci.yml, 'LF checkout' prüft auch hooks/codex-hooks.json. Linux x64, Bun 1.4.5: typecheck grün, test ./test/ 1042 pass, 16 skip, 0 fail; build, dist/ gleich; grep-Zeile des Schritts lokal rc 1 (kein CR). CI selbst nicht gelaufen.
+
+2026-12-22 02:32 Nachprüfung (thinktwice-reviewer) auf dem Endstand nach allen Korrekturen: READY_WITH_NITS, nichts hält den Commit auf. Typecheck grün, 1042 pass/16 skip/0 fail, hook-line.ts 14/14, dist/ gleich (Linux x86_64). Danach nur noch der Verweis auf k41 in docs/handoff.md (vom Reviewer angeregt).
+
+2026-12-22 02:33 Commit d3d8892 (lokal, nicht gepusht). Der Marketplace-Eintrag liegt als Vorschlag im Hub-Bericht; er braucht einen Tag, der .codex-plugin enthält. Windows ist k41.
+
+2026-12-22 04:25 Getty 2026-12-22: Codex-Anbindung (d3d8892) behalten, Karte bleibt aber in todo (noch nicht abgenommen, kein Marketplace-Eintrag).
