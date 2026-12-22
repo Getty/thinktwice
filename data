@@ -1,0 +1,23 @@
+---
+claimed_at: 2026-12-22T21:29:28Z
+claimed_by: thinktwice
+class: standard
+completed: 2026-12-22T21:29:35Z
+created: 2026-12-22T19:19:15Z
+id: 45
+priority: high
+started: 2026-12-22T21:10:18Z
+status: done
+tags:
+- bug
+title: 'Monitor-Werkzeug: sein command läuft ungeprüft'
+updated: 2026-12-22T21:29:35Z
+---
+
+Belegt mit Claude Code 2.1.354 (Windows 11, Hook-Eingabe mitgeschrieben): das Werkzeug Monitor führt tool_input.command in der Shell aus und meldet tool_name `Monitor`. Der Matcher greift dort nicht; betrifft alle Plattformen, nicht nur Windows. Zu klären: gleiche Prüfung wie Bash, welche Shell unter Windows.
+
+2026-12-22 21:14 Measured on Claude Code 2.1.356, Linux, headless, Haiku: with the matcher Bash|PowerShell a Monitor command IS checked: the hook gets tool_name Bash and {command, description}, a deny binds, nothing ran (documented since 2.1.314). A matcher that names Monitor gets tool_name Monitor, which src/handler.ts ignores: the command then runs unchecked. Shell: /bin/bash. Decision (main agent): add Monitor to the matcher (covers versions before 2.1.314) and let the handler treat it as Bash. Step: failing tests, then the fix.
+
+Reviewed READY on the exact tree: typecheck, 1158 pass / 16 skip (Windows branches), build unchanged, hook-line 18/18; Linux x64 only. Next: commit.
+
+2026-12-22 21:29 Committed locally as 2b9585d (together with k45/k47), not pushed, no release.
