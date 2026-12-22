@@ -9,13 +9,14 @@
 // not documented, so both run. Elsewhere sh and bash, so that the script runs locally too.
 // A shell that is missing is a failure, never a skip.
 //
-// Per shell, the guard line (`run-ready dist/hook.js`): `rm -rf /` is denied, as a Bash and
-// as a PowerShell command (exit 0, the deny on stdout, nothing on stderr); the recorded
-// command (`pwd`) passes (exit 0, nothing on stdout or stderr); a broken configuration with THINKTWICE_ON_FAILURE=closed ends with
-// exit 2, which under PowerShell only the line's `; exit $LASTEXITCODE` keeps; with an empty
-// GETTY_HOME (Bun not installed yet) it exits 0 with nothing on stdout and installs nothing.
-// The `ensure` line, the same on Bash|PowerShell and on SessionStart: exit 0, nothing on
-// stdout, with the runtime ready.
+// Per shell, the guard line (`run-ready dist/hook.js`): `rm -rf /` is denied, as a Bash, a
+// PowerShell and a Monitor command (exit 0, the deny on stdout, nothing on stderr); the
+// recorded command (`pwd`) passes (exit 0, nothing on stdout or stderr); a broken
+// configuration with THINKTWICE_ON_FAILURE=closed ends with exit 2, which under PowerShell
+// only the line's `; exit $LASTEXITCODE` keeps; with an empty GETTY_HOME (Bun not installed
+// yet) it exits 0 with nothing on stdout and installs nothing.
+// The `ensure` line, the same on Bash|PowerShell|Monitor and on SessionStart: exit 0, nothing
+// on stdout, with the runtime ready.
 //
 // The lines of hooks/codex-hooks.json, whose text test/codex-hooks.test.ts holds, run after
 // that in the shells Codex may use: `command` under sh and bash, `commandWindows` under both
@@ -48,7 +49,7 @@ interface HookEntry {
 const hooks = JSON.parse(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8")) as {
   hooks: Record<"PreToolUse" | "SessionStart", { matcher?: string; hooks: HookEntry[] }[]>;
 };
-const onShell = hooks.hooks.PreToolUse.filter((m) => m.matcher === "Bash|PowerShell").flatMap((m) => m.hooks);
+const onShell = hooks.hooks.PreToolUse.filter((m) => m.matcher === "Bash|PowerShell|Monitor").flatMap((m) => m.hooks);
 const onSessionStart = hooks.hooks.SessionStart.flatMap((m) => m.hooks);
 // The Claude Code hook line of skill getty-bun-integration (claude-code.md, "Windows: the
 // dot-sourced polyglot"), entry dist/hook.js with the host word claude-code. Another host
@@ -61,7 +62,7 @@ function expectLines(where: string, found: HookEntry[], expected: string[]): voi
   if (JSON.stringify(lines) === JSON.stringify(expected)) return;
   fail(`the hook lines on ${where} in hooks/hooks.json are not the documented ones\n  found:    ${lines.join("\n            ")}\n  expected: ${expected.join("\n            ")}`);
 }
-expectLines("Bash|PowerShell", onShell, [GUARD, ENSURE]);
+expectLines("Bash|PowerShell|Monitor", onShell, [GUARD, ENSURE]);
 expectLines("SessionStart", onSessionStart, [ENSURE]);
 const inCheckout = (template: string) => template.replaceAll("${CLAUDE_PLUGIN_ROOT}", ROOT);
 const codexHooks = JSON.parse(readFileSync(join(ROOT, "hooks", "codex-hooks.json"), "utf8")) as {
@@ -171,6 +172,9 @@ try {
 
     const denyPs = await run(argv, { ...payload("rm -rf /"), tool_name: "PowerShell" });
     check(shell.name, "rm -rf / of the PowerShell tool is denied by [rm-root]", denyPs.code === 0 && denyPs.stderr === "" && denied(denyPs.stdout), denyPs);
+
+    const denyMon = await run(argv, { ...payload("rm -rf /"), tool_name: "Monitor" });
+    check(shell.name, "rm -rf / of the Monitor tool is denied by [rm-root]", denyMon.code === 0 && denyMon.stderr === "" && denied(denyMon.stdout), denyMon);
 
     const pass = await run(argv, payload(String((recorded.tool_input as { command: string }).command)));
     check(shell.name, "the recorded command passes", pass.code === 0 && pass.stdout === "" && pass.stderr === "", pass);

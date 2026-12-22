@@ -392,7 +392,10 @@ describe("check --powershell (k42)", () => {
 
   test("the command is checked as a PowerShell command", async () => {
     const ctx = withRules(publish);
-    expect((await cli(["check", "Git.exe Push"], ctx)).out).toBe("allow  (rules: none)");
+    // k47: without --powershell the command is a Bash command, wide on Windows only
+    const bash = (await cli(["check", "Git.exe Push"], ctx)).out;
+    if (process.platform === "win32") expect(bash).toStartWith("deny  (rules: publish)");
+    else expect(bash).toBe("allow  (rules: none)");
     const r = await cli(["check", "--powershell", "Git.exe Push"], ctx);
     expect([r.code, r.err]).toEqual([0, ""]);
     expect(r.out).toStartWith("deny  (rules: publish)");

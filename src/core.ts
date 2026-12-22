@@ -65,17 +65,19 @@ const GAP = "(?:\\s+-\\S+(?:\\s+[^\\s-]\\S*)??)*?\\s+";
 
 export class RuleError extends Error {}
 
-// What PowerShell allows after a program's name: an extension, then the closing quote of
+// The wide form of `commands`, for PowerShell and for Bash on Windows (Git Bash runs `git.exe push`
+// and `Git Push` too): after a program's name an extension, then the closing quote of
 // `& "C:\...\git.exe" push`. Neither can start a GAP, so each text still has one way to match
-// and the running time stays that of the Bash form.
-const POWERSHELL_NAME_END = "(?:\\.(?:exe|cmd|bat|ps1))?[\"']?";
+// and the worst case stays that of the exact form: quadratic on option-heavy text (about 2 to
+// 3.5 s at 32 KiB, measured). The wide form reaches it on more texts.
+const WIDE_NAME_END = "(?:\\.(?:exe|cmd|bat|ps1))?[\"']?";
 
-/** The regex for one `commands` entry such as "git push"; for PowerShell to be compiled with the flag `i`. */
-export function commandRegex(phrase: string, tool: ShellTool = "Bash"): string {
+/** The regex for one `commands` entry such as "git push"; the wide form is to be compiled with the flag `i`. */
+export function commandRegex(phrase: string, wide = false): string {
   const words = phrase.split(/\s+/).filter(Boolean);
   if (words.length === 0) throw new RuleError("empty entry in 'commands'");
   const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  if (tool === "PowerShell") escaped[0] += POWERSHELL_NAME_END;
+  if (wide) escaped[0] += WIDE_NAME_END;
   return "(?<![\\w.-])" + escaped.join(GAP) + "(?![\\w.-])";
 }
 
@@ -124,14 +126,14 @@ export function compileRule(raw: unknown, source: string): Rule {
   if (action !== undefined && (typeof action !== "string" || !ID_RE.test(action))) {
     throw new RuleError(`rule '${id}': unusable action ${JSON.stringify(action)}`);
   }
-  const rule: Rule = { id, why: r.why, source, matchers: [], powershellMatchers: [] };
+  const rule: Rule = { id, why: r.why, source, matchers: [], wideMatchers: [] };
   try {
     rule.matchers = (commands as string[]).map((c) => new RegExp(commandRegex(c)));
-    rule.powershellMatchers = (commands as string[]).map((c) => new RegExp(commandRegex(c, "PowerShell"), "i"));
+    rule.wideMatchers = (commands as string[]).map((c) => new RegExp(commandRegex(c, true), "i"));
     if (r.pattern) {
       const pattern = toRegExp(r.pattern as string);
       rule.matchers.push(pattern);
-      rule.powershellMatchers.push(pattern);
+      rule.wideMatchers.push(pattern);
       rule.pattern = r.pattern as string;
     }
     if (r.unless) {
@@ -150,8 +152,15 @@ export function compileRule(raw: unknown, source: string): Rule {
   return rule;
 }
 
-export function matches(rule: Rule, text: string, tool: ShellTool = "Bash"): boolean {
-  if (!(tool === "PowerShell" ? rule.powershellMatchers : rule.matchers).some((rx) => rx.test(text))) return false;
+/** Whether a rule matches; `commands` take their wide form for PowerShell, and for Bash on Windows. */
+export function matches(
+  rule: Rule,
+  text: string,
+  tool: ShellTool = "Bash",
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const wide = tool === "PowerShell" || platform === "win32";
+  if (!(wide ? rule.wideMatchers : rule.matchers).some((rx) => rx.test(text))) return false;
   return !(rule.unless && rule.unless.test(text));
 }
 
@@ -290,7 +299,7 @@ export async function evaluate(command: string, config: Config, context: Context
     d.reason = tooLong(text.length, tool);
     return d;
   }
-  d.hits = config.rules.filter((r) => matches(r, text, tool));
+  d.hits = config.rules.filter((r) => matches(r, text, tool, context.platform));
   if (d.hits.length === 0) return d;
 
   const groups: Group[] = [];
@@ -545,15 +554,19 @@ export function slowPatterns(rule: Rule): string[] {
   return out;
 }
 
-/** Check every rule against its own examples; returns the failures. */
+/**
+ * Check every rule against its own examples; returns the failures. The examples are Bash commands
+ * in the exact form on every platform, Windows too: rule files are shared between machines.
+ */
 export function selftest(rules: Rule[]): string[] {
+  const hits = (r: Rule, cmd: string) => matches(r, checkedText(cmd), "Bash", "linux");
   const errors: string[] = [];
   for (const r of rules) {
     for (const cmd of r.examples?.hit ?? []) {
-      if (!matches(r, checkedText(cmd))) errors.push(`[${r.id}] should match, does not: ${cmd}`);
+      if (!hits(r, cmd)) errors.push(`[${r.id}] should match, does not: ${cmd}`);
     }
     for (const cmd of r.examples?.miss ?? []) {
-      if (matches(r, checkedText(cmd))) errors.push(`[${r.id}] should NOT match, does: ${cmd}`);
+      if (hits(r, cmd)) errors.push(`[${r.id}] should NOT match, does: ${cmd}`);
     }
   }
   return errors;

@@ -1,19 +1,20 @@
 ---
 name: thinktwice
-description: "Use when a Bash or PowerShell command was stopped by thinktwice ('thinktwice: this command was stopped', 'needs the user's confirmation', '# ack:<id>'), when writing or changing thinktwice rules or handlers (thinktwice.json, ~/.claude/thinktwice.json, .claude/thinktwice.json, .claude/thinktwice.local.json), when running thinktwice check, rules, selftest, init or log, when setting thinktwice up under Codex, or when the thinktwice hook itself fails ('blocking because onFailure is \"block\"', a 'getty-bun: ' or 'agent-bun-runtime: ' line)."
+description: "Use when a Bash, PowerShell or Monitor command was stopped by thinktwice ('thinktwice: this command was stopped', 'needs the user's confirmation', '# ack:<id>'), when writing or changing thinktwice rules or handlers (thinktwice.json, ~/.claude/thinktwice.json, .claude/thinktwice.json, .claude/thinktwice.local.json), when running thinktwice check, rules, selftest, init or log, when setting thinktwice up under Codex, or when the thinktwice hook itself fails ('blocking because onFailure is \"block\"', a 'getty-bun: ' or 'agent-bun-runtime: ' line)."
 ---
 
 # thinktwice
 
-thinktwice stops a command of the Bash or PowerShell tool when a configured rule matches its
-text ("shell command" below means either). The rules are
+thinktwice stops a command of the Bash, PowerShell or Monitor tool when a configured rule
+matches its text ("shell command" below means any of them). A Monitor command is checked exactly
+like Bash. The rules are
 regexes and command lists the user wrote; they express what the user wants a second look
 at. A refusal is the user speaking in advance, not an obstacle to route around.
 
 ## A command was stopped
 
-A refusal may arrive prefixed with `PreToolUse:Bash hook error:` or
-`PreToolUse:PowerShell hook error:`. When the text after it
+A refusal may arrive prefixed with `PreToolUse:Bash hook error:`,
+`PreToolUse:PowerShell hook error:` or `PreToolUse:Monitor hook error:`. When the text after it
 starts with `thinktwice:`, that is Claude Code's wording for a clean refusal and the hook
 works. `blocking because onFailure is "block"`, or a `getty-bun: ` or `agent-bun-runtime: `
 line, is a real failure: see "The hook itself fails".
@@ -56,7 +57,7 @@ acknowledged command goes to the user's confirmation next (below).
 The command does not run from the agent. Tell the user what you wanted to run and why;
 they run it themselves (`! <command>`) if it has to happen. In a headless run, report it
 as not run. Do not try a variant that the pattern does not catch (another spelling, a
-script file, `eval`, a variable, the other shell tool, `Monitor`, any tool doing the same); that defeats the rule
+script file, `eval`, a variable, another shell tool, a command a skill injects, any tool doing the same); that defeats the rule
 and the user's decision. A refusal with a `⛔` next to `⚠` rules stays refused however
 the `⚠` rules are acknowledged.
 
@@ -121,10 +122,15 @@ something to look at first:
   `kubectl -n prod delete`; `./wipe.sh` does not find `./wipe.sh.bak`) over a `pattern`.
   A `pattern` is a JavaScript regex; flags only as a leading `(?i)`, `(?m)`, `(?s)`. In
   JSON every backslash is doubled.
-- For the PowerShell tool `commands` ignore case and also find `git.exe push`, `npm.cmd publish`
-  and a quoted full path to the program. In the Bash tool they do not, though Git Bash on
-  Windows runs `git.exe push` and `Git Push`: add a `pattern` with `(?i)` there. A `pattern` or
-  `unless` applies as written in both tools; for PowerShell commands start it with `(?i)`.
+- In the PowerShell tool, and on Windows in the Bash tool too, `commands` ignore case and also
+  find `git.exe push`, `npm.cmd publish` and a quoted full path to the program; an entry such as
+  `git branch -D` then also stops `git branch -d`. In Bash on Linux, macOS and WSL they match
+  exactly. A `pattern` or `unless` applies as written everywhere; for PowerShell commands start
+  it with `(?i)`.
+- Not checked: commands a skill injects while it loads (`` !`command` ``), MCP tools the
+  agent calls (`mcp__…`), also when the server's tool runs shell commands (the hook's matcher does
+  not cover them; not measured), what Claude Code starts itself (hooks, plugin monitors, MCP and
+  language servers) and the user's own `!` commands. The whole list: README, "What is checked".
 - `unless` excuses a match. `action`: `ack`, `block`, `ask` or a handler name; without
   one, the top-level `action` of the last file that sets one (user file, project file,
   `.claude/thinktwice.local.json`, in that order: a later file's is the default for the
@@ -176,7 +182,7 @@ A handler is asked what a command could damage; the rule still decides that it i
 }
 ```
 
-- The payload's `tool` is `Bash` or `PowerShell`.
+- The payload's `tool` is `Bash` (a Monitor command too) or `PowerShell`.
 - `type: "mcp"` calls a `tool` on a `server` (name from `.mcp.json` or `~/.claude.json`), a
   `url` or a stdio `command`; `arguments` is its template like `body`.
 - `${VAR}` works in `url`, `headers` (and MCP `command`, `args`, `env`), never in `body` or
@@ -202,7 +208,8 @@ thinktwice rules                     # files read, rules with action and file, '
 
 `thinktwice check '<cmd>'` prints the decision for one command and `--assess` also calls
 the handler; `--powershell` checks it as a command of the PowerShell tool (`selftest` reads the
-examples as Bash commands). But it is itself a shell command whose text contains
+examples as Bash commands and compares `commands` exactly on every platform, while `check` on
+Windows matches them as the hook does there). But it is itself a shell command whose text contains
 `<cmd>`, so a rule that matches `<cmd>` stops the check too. Test such commands, for `ack` rules as for `block`
 rules, through `examples` and `selftest`, or ask the user; an ack needs the user's words
 here as everywhere else.

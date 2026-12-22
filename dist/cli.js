@@ -37,14 +37,14 @@ var GAP = "(?:\\s+-\\S+(?:\\s+[^\\s-]\\S*)??)*?\\s+";
 
 class RuleError extends Error {
 }
-var POWERSHELL_NAME_END = `(?:\\.(?:exe|cmd|bat|ps1))?["']?`;
-function commandRegex(phrase, tool = "Bash") {
+var WIDE_NAME_END = `(?:\\.(?:exe|cmd|bat|ps1))?["']?`;
+function commandRegex(phrase, wide = false) {
   const words = phrase.split(/\s+/).filter(Boolean);
   if (words.length === 0)
     throw new RuleError("empty entry in 'commands'");
   const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  if (tool === "PowerShell")
-    escaped[0] += POWERSHELL_NAME_END;
+  if (wide)
+    escaped[0] += WIDE_NAME_END;
   return "(?<![\\w.-])" + escaped.join(GAP) + "(?![\\w.-])";
 }
 function toRegExp(source) {
@@ -95,14 +95,14 @@ function compileRule(raw, source) {
   if (action !== undefined && (typeof action !== "string" || !ID_RE.test(action))) {
     throw new RuleError(`rule '${id}': unusable action ${JSON.stringify(action)}`);
   }
-  const rule = { id, why: r.why, source, matchers: [], powershellMatchers: [] };
+  const rule = { id, why: r.why, source, matchers: [], wideMatchers: [] };
   try {
     rule.matchers = commands.map((c) => new RegExp(commandRegex(c)));
-    rule.powershellMatchers = commands.map((c) => new RegExp(commandRegex(c, "PowerShell"), "i"));
+    rule.wideMatchers = commands.map((c) => new RegExp(commandRegex(c, true), "i"));
     if (r.pattern) {
       const pattern = toRegExp(r.pattern);
       rule.matchers.push(pattern);
-      rule.powershellMatchers.push(pattern);
+      rule.wideMatchers.push(pattern);
       rule.pattern = r.pattern;
     }
     if (r.unless) {
@@ -123,8 +123,9 @@ function compileRule(raw, source) {
     rule.unknown = unknown;
   return rule;
 }
-function matches(rule, text, tool = "Bash") {
-  if (!(tool === "PowerShell" ? rule.powershellMatchers : rule.matchers).some((rx) => rx.test(text)))
+function matches(rule, text, tool = "Bash", platform = process.platform) {
+  const wide = tool === "PowerShell" || platform === "win32";
+  if (!(wide ? rule.wideMatchers : rule.matchers).some((rx) => rx.test(text)))
     return false;
   return !(rule.unless && rule.unless.test(text));
 }
@@ -227,7 +228,7 @@ async function evaluate(command, config, context, assess) {
     d.reason = tooLong(text.length, tool);
     return d;
   }
-  d.hits = config.rules.filter((r) => matches(r, text, tool));
+  d.hits = config.rules.filter((r) => matches(r, text, tool, context.platform));
   if (d.hits.length === 0)
     return d;
   const groups = [];
@@ -453,14 +454,15 @@ function slowPatterns(rule) {
   return out;
 }
 function selftest(rules) {
+  const hits = (r, cmd) => matches(r, checkedText(cmd), "Bash", "linux");
   const errors = [];
   for (const r of rules) {
     for (const cmd of r.examples?.hit ?? []) {
-      if (!matches(r, checkedText(cmd)))
+      if (!hits(r, cmd))
         errors.push(`[${r.id}] should match, does not: ${cmd}`);
     }
     for (const cmd of r.examples?.miss ?? []) {
-      if (matches(r, checkedText(cmd)))
+      if (hits(r, cmd))
         errors.push(`[${r.id}] should NOT match, does: ${cmd}`);
     }
   }
@@ -1250,7 +1252,9 @@ var USAGE = `thinktwice: a pause before risky shell commands
   thinktwice log [-n N]      the last refusals and acknowledgements
 
 \`check\` leaves handlers alone unless --assess is given. With --powershell the
-command is checked as one of the PowerShell tool, otherwise as one of Bash.`;
+command is checked as one of the PowerShell tool, otherwise as one of Bash; on
+Windows \`commands\` match as in PowerShell for both. \`selftest\` reads the
+examples as Bash commands and compares \`commands\` exactly on every platform.`;
 
 class Exit extends Error {
   code;

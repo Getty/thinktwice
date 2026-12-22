@@ -1,6 +1,6 @@
 # thinktwice
 
-Claude Code plugin: a `PreToolUse` hook on `Bash` and `PowerShell` that stops a command
+Claude Code plugin: a `PreToolUse` hook on `Bash`, `PowerShell` and `Monitor` that stops a command
 when a configured rule matches its text. Matching is programmatic (regex, command lists); a model is only
 asked, optionally, what the damage could be, through a handler (HTTPS endpoint or MCP tool).
 

@@ -1,6 +1,6 @@
 export type Env = Readonly<Record<string, string | undefined>>;
 
-/** The host's shell tool a command is for. */
+/** The shell tool a command is for; a command of Claude Code's Monitor tool counts as Bash. */
 export type ShellTool = "Bash" | "PowerShell";
 
 export interface RuleExamples {
@@ -18,8 +18,8 @@ export interface Rule {
   /** The file the rule came from. */
   source: string;
   matchers: RegExp[];
-  /** The same for PowerShell: `commands` compiled in its forms, `pattern` as in `matchers`. */
-  powershellMatchers: RegExp[];
+  /** The same with `commands` in their wide form (PowerShell, and Bash on Windows); `pattern` as in `matchers`. */
+  wideMatchers: RegExp[];
   unless?: RegExp;
   /** `pattern` and `unless` as written in the file, for the warning of `slowPatterns`. */
   pattern?: string;
@@ -83,6 +83,8 @@ export interface Verdict {
 export interface Context {
   /** The tool the command is for; absent: Bash. */
   tool?: ShellTool;
+  /** The platform the command runs on; absent: process.platform. */
+  platform?: NodeJS.Platform;
   env: Env;
   home: string;
   /** The folder the session started in: CLAUDE_PROJECT_DIR, else the working directory. */

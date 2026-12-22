@@ -1,11 +1,11 @@
 ---
 name: thinktwice-core
-description: Use when working in thinktwice — the Claude Code plugin that stops a Bash or PowerShell command when a configured rule matches: its layout, the check command, the getty-bun runtime pin, dist/ and Changes, and the traps of its tests.
+description: Use when working in thinktwice — the Claude Code plugin that stops a Bash, PowerShell or Monitor command when a configured rule matches: its layout, the check command, the getty-bun runtime pin, dist/ and Changes, and the traps of its tests.
 ---
 
 # thinktwice: what is true in this repository
 
-A `PreToolUse` hook on `Bash` and `PowerShell` that stops a command when a rule matches its text. Matching
+A `PreToolUse` hook on `Bash`, `PowerShell` and `Monitor` (treated as Bash) that stops a command when a rule matches its text. Matching
 is programmatic (regex `pattern`, `commands` lists, `unless`); a model is only asked,
 optionally, what the damage could be, through a handler (HTTPS endpoint or MCP tool).
 Source: `CLAUDE.md`, `Changes`.
@@ -21,7 +21,7 @@ Source: `CLAUDE.md`, `Changes`.
 | `src/handler.ts`, `src/hook.ts` | hook handler and entry (`dist/hook.js <host>`, host `claude-code` or `codex`) |
 | `src/cli.ts`, `bin/thinktwice` | the `thinktwice` command (`dist/cli.js`) |
 | `src/version.ts` | must equal `package.json` `version` (`test/version.test.ts`) |
-| `hooks/hooks.json` | the check on Bash and PowerShell: `bootstrap/getty-bun.cmd run-ready dist/hook.js claude-code` with `onFailure: "block"`; `ensure` beside it and on SessionStart installs Bun, `onFailure: "continue"`; timeout 600 |
+| `hooks/hooks.json` | the check on Bash, PowerShell and Monitor: `bootstrap/getty-bun.cmd run-ready dist/hook.js claude-code` with `onFailure: "block"`; `ensure` beside it and on SessionStart installs Bun, `onFailure: "continue"`; timeout 600 |
 | `.codex-plugin/plugin.json`, `hooks/codex-hooks.json` | the Codex plugin: same check through `getty-bun.sh`; on Linux and macOS a failure ends with exit 2 and blocks, on Windows not yet |
 | `bootstrap/` | getty-bun starters, rendered from agent-bun-runtime at its tag; never edited by hand |
 | `examples/thinktwice.json` | starter rules, written by `thinktwice init` |

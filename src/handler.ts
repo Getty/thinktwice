@@ -1,4 +1,4 @@
-// The hook handler: PreToolUse on Bash and PowerShell, for Claude Code and Codex.
+// The hook handler: PreToolUse on Bash, PowerShell and Monitor, for Claude Code and Codex.
 
 import type { HookEffect, HookHandler } from "@getty/agent-bun-runtime";
 import { appendFileSync, mkdirSync } from "node:fs";
@@ -61,12 +61,16 @@ export const CONTEXT_NOTE =
 /** The handler, with the call to HTTPS and MCP handlers replaceable for tests. */
 export function makeHandler(assess: Assess = callHandler): HookHandler {
   return async ({ invocation, env }): Promise<HookEffect | HookEffect[]> => {
-    const tool = invocation.tool?.name;
+    const name = invocation.tool?.name;
+    // Claude Code's Monitor runs its command in Bash, so it is Bash here, in the log and for handlers.
+    const tool = name === "Monitor" ? "Bash" : name;
     if (invocation.event.nativeName !== "PreToolUse" || (tool !== "Bash" && tool !== "PowerShell")) {
       return { kind: "no-decision" };
     }
     const input = invocation.tool!.input as Record<string, unknown> | null;
     const command = text(input?.command) ?? "";
+    // a Monitor that watches a WebSocket (`ws`) runs no command
+    if (name === "Monitor" && command === "") return { kind: "no-decision" };
     const native = invocation.native.input;
     const cwd = invocation.location.hostWorkingDirectory ?? invocation.location.processCwd;
     const start = env.CLAUDE_PROJECT_DIR || cwd;

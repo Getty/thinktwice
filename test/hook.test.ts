@@ -7,6 +7,7 @@ import { claudeCode } from "@getty/agent-bun-runtime/claude-code";
 import { codex } from "@getty/agent-bun-runtime/codex";
 
 import { makeHandler } from "../src/handler.ts";
+import { assess as callHandler } from "../src/handlers.ts";
 import type { Assess, Context, Env, Verdict } from "../src/types.ts";
 import { RULES, assertNoGitAbove, context, tree, writeConfig } from "./lib/helper.ts";
 
@@ -678,5 +679,96 @@ describe("the PowerShell tool (k42)", () => {
   test("another tool is left alone", async () => {
     const { env } = project();
     expect((await hook(claudeCode, psInput("reboot", { tool_name: "Read" }), env)).stdout).toBe("");
+  });
+});
+
+// k45: the Monitor tool of Claude Code runs `tool_input.command` in Bash. A matcher that names
+// Monitor gets tool_name `Monitor`; thinktwice treats it as Bash, as Claude Code itself reports
+// it to a `Bash` matcher. Input shape recorded on Claude Code 2.1.356, the command replaced.
+describe("the Monitor tool (k45)", () => {
+  const MON = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "pre-tool-use.monitor.json"), "utf8")) as Record<string, unknown>;
+  const monInput = (command: string, extra: Record<string, unknown> = {}) => ({
+    ...MON,
+    tool_input: { ...(MON.tool_input as Record<string, unknown>), command },
+    ...extra,
+  });
+  const reasonOf = (r: { json?: { hookSpecificOutput: Record<string, string> } }) => {
+    expect(r.json?.hookSpecificOutput.permissionDecision).toBe("deny");
+    return r.json!.hookSpecificOutput.permissionDecisionReason!;
+  };
+
+  test("the recorded harmless command: no decision, no log", async () => {
+    const { ctx, env } = project();
+    expect(MON.tool_name).toBe("Monitor");
+    expect(await hook(claudeCode, MON, env)).toEqual({ code: 0, stdout: "", json: undefined, stderr: "" });
+    expect(logEntries(ctx)).toEqual([]);
+  });
+
+  test("an ack rule stops the command, and the log says Bash", async () => {
+    const { ctx, env } = project();
+    const r = await hook(claudeCode, monInput("zfs destroy tank/old"), env);
+    expect(reasonOf(r)).toContain("# ack:zfs-destroy <reason");
+    expect(logEntries(ctx)).toMatchObject([
+      { event: "denied", tool: "Bash", rules: ["zfs-destroy"], session: MON.session_id, cwd: MON.cwd, command: "zfs destroy tank/old" },
+    ]);
+  });
+
+  test("an ack line lets it run and is logged", async () => {
+    const { ctx, env } = project();
+    const r = await hook(claudeCode, monInput("# ack:zfs-destroy the user approved deleting tank/old\nzfs destroy tank/old"), env);
+    expect(r).toEqual({ code: 0, stdout: "", json: undefined, stderr: "" });
+    expect(logEntries(ctx)).toMatchObject([
+      { event: "acked", tool: "Bash", rules: ["zfs-destroy"], acks: { "zfs-destroy": "the user approved deleting tank/old" } },
+    ]);
+  });
+
+  test("a block cannot be acknowledged", async () => {
+    const { ctx, env } = project();
+    const r = await hook(claudeCode, monInput("# ack:rm-rf-root,rm-r the user approved exactly this\nrm -rf /"), env);
+    expect(reasonOf(r)).toContain("[rm-rf-root] blocked");
+    expect(logEntries(ctx)).toMatchObject([{ event: "blocked", tool: "Bash" }]);
+  });
+
+  test("Bash syntax: the body of a safe heredoc is data, the same words outside one are checked", async () => {
+    const { env } = project();
+    const heredoc = "cat > notes.md <<'EOF'\nzfs destroy tank/old\nEOF";
+    expect((await hook(claudeCode, monInput(heredoc), env)).stdout).toBe("");
+    expect(reasonOf(await hook(claudeCode, monInput(`${heredoc}\nzfs destroy tank/old`), env))).toContain("[zfs-destroy]");
+  });
+
+  test("the handler's payload says Bash", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        bodies.push((await req.json()) as Record<string, unknown>);
+        return Response.json({ decision: "deny", reason: "no" });
+      },
+    });
+    try {
+      const { env } = project([{ ...RULES[1], action: "damage" }], {
+        handlers: { damage: { type: "http", url: `http://127.0.0.1:${server.port}/`, cache: 0 } },
+      });
+      reasonOf(await hook(claudeCode, monInput("reboot"), env, callHandler));
+      expect(bodies.map((b) => [b.tool, b.command])).toEqual([["Bash", "reboot"]]);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("the ws source has no command: no decision, no log", async () => {
+    const { ctx, env } = project();
+    const ws = { ...MON, tool_input: { description: "reboot events", timeout_ms: 20000, ws: { url: "wss://example.invalid/reboot" } } };
+    expect(await hook(claudeCode, ws, env)).toEqual({ code: 0, stdout: "", json: undefined, stderr: "" });
+    expect(logEntries(ctx)).toEqual([]);
+  });
+
+  test.each(["monitor", "MonitorTask", "shell", "exec_command"])("an unknown tool name %j stays no decision, on both hosts", async (tool) => {
+    const { ctx, env } = project();
+    const nothing = { code: 0, stdout: "", json: undefined, stderr: "" };
+    expect(await hook(claudeCode, monInput("reboot", { tool_name: tool }), env)).toEqual(nothing);
+    expect(await hook(codex, { ...codexInput("reboot", ctx.project), tool_name: tool }, env)).toEqual(nothing);
+    expect(logEntries(ctx)).toEqual([]);
   });
 });

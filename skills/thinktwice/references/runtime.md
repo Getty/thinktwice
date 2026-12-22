@@ -4,8 +4,8 @@ thinktwice runs on Bun through getty-bun. The plugin's starter installs the pinn
 `<GETTY_HOME>/runtimes/bun/` (`GETTY_HOME` defaults to `~/.getty`); `hooks/hooks.json` calls
 it in two ways:
 
-- `ensure`, at session start and next to the check on every shell command (Bash or PowerShell
-  tool): installs a missing Bun. When it fails, the command still runs.
+- `ensure`, at session start and next to the check on every shell command (Bash,
+  PowerShell or Monitor tool): installs a missing Bun. When it fails, the command still runs.
 - `run-ready dist/hook.js`, on every shell command: the check. It never installs. While Bun is
   missing it exits 0 and the command runs **unchecked**; that is also so for the first
   shell command when no session start installed Bun before it.
@@ -116,10 +116,13 @@ verbatim:
 - `thinktwice rules`: without a configuration file thinktwice does nothing by design
   (`thinktwice init` writes one). A command you expect to be stopped: test it with
   `selftest` and `examples`.
-- The command went through a tool thinktwice does not check: Claude Code's `Monitor` runs a
-  shell command too, unchecked.
+- The command ran without a tool call, so thinktwice did not see it: injected by a skill while it
+  loads (`` !`command` ``), started by Claude Code itself (a hook, a plugin monitor, an MCP or
+  language server) or typed by the user with `!`. The whole list: `<plugin root>/README.md`,
+  "What is checked".
 - `/plugin`: thinktwice installed and enabled. `/hooks`: its `PreToolUse` hook on
-  `Bash|PowerShell` listed (0.11.2 and earlier: `Bash` only, PowerShell runs unchecked).
+  `Bash|PowerShell|Monitor` listed (0.11.2 and earlier: `Bash` only; PowerShell runs unchecked,
+  and a Monitor command is checked only from Claude Code 2.1.314 on, documented).
   `Only hooks from managed settings run here` there means the organization set
   `allowManagedHooksOnly`; `disableAllHooks` turns every hook off. Report what you see;
   change no setting and accept no trust prompt for the user.

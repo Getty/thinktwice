@@ -1239,39 +1239,45 @@ console.log(JSON.stringify({ action: d.action, ms: performance.now() - t }));
   });
 });
 
+// What `commands: ["git push", "npm publish"]` finds in the wide form (PowerShell, k42;
+// Bash on Windows, k47) and what it leaves alone there.
+const WIDE_HITS = [
+  "git push",
+  "Git Push",
+  "GIT PUSH origin main",
+  "git.exe push",
+  "GIT.EXE PUSH",
+  "git.cmd push",
+  "git.bat push",
+  "git.ps1 push",
+  "npm.cmd publish",
+  "git.exe -C repo push",
+  '& "C:\\Program Files\\Git\\cmd\\git.exe" push',
+  "& 'git' push",
+  '& "git.exe" push',
+];
+const WIDE_MISSES = ["git pushd", "Git Pushd", "digit push", "legit.exe push", "git.txt push", "git.exe.bak push", "git.exe pushd"];
+
 // k42: Claude Code's PowerShell tool is checked like Bash, with two differences: no heredoc
 // is data, and `commands` entries also find the forms PowerShell runs a program by.
 describe("PowerShell (k42)", () => {
   const rule = compileRule({ id: "publish", commands: ["git push", "npm publish"], why: "Leaves this machine." }, "test");
 
-  test.each([
-    "git push",
-    "Git Push",
-    "GIT PUSH origin main",
-    "git.exe push",
-    "GIT.EXE PUSH",
-    "git.cmd push",
-    "git.bat push",
-    "git.ps1 push",
-    "npm.cmd publish",
-    "git.exe -C repo push",
-    '& "C:\\Program Files\\Git\\cmd\\git.exe" push',
-    "& 'git' push",
-    '& "git.exe" push',
-  ])("commands find %j", (text) => {
+  test.each(WIDE_HITS)("commands find %j", (text) => {
     expect(matches(rule, text, "PowerShell")).toBe(true);
   });
 
-  test.each(["git pushd", "Git Pushd", "digit push", "legit.exe push", "git.txt push", "git.exe.bak push", "git.exe pushd"])(
+  test.each(WIDE_MISSES)(
     "commands leave %j alone",
     (text) => {
       expect(matches(rule, text, "PowerShell")).toBe(false);
     },
   );
 
-  test.each(["Git Push", "git.exe push", "npm.cmd publish", "& 'git' push"])("Bash is unchanged: %j is no hit", (text) => {
-    expect(matches(rule, text)).toBe(false);
-    expect(matches(rule, text, "Bash")).toBe(false);
+  // k47: on Windows Bash takes the wide form too, so the platform is named here.
+  test.each(["Git Push", "git.exe push", "npm.cmd publish", "& 'git' push"])("Bash outside Windows is unchanged: %j is no hit", (text) => {
+    expect(matches(rule, text, "Bash", "linux")).toBe(false);
+    expect(matches(rule, text, "Bash", "darwin")).toBe(false);
   });
 
   test("`pattern` and `unless` keep their case", () => {
@@ -1305,7 +1311,7 @@ describe("PowerShell (k42)", () => {
   test("evaluate reads the tool from the context for `commands`", async () => {
     const cfg = config([{ id: "publish", commands: ["git push"], why: "Leaves this machine." }]);
     const run = (tool: "Bash" | "PowerShell") =>
-      evaluate("Git.exe Push", cfg, { ...context(), tool }, async () => ({ decision: "ack", reason: "" }));
+      evaluate("Git.exe Push", cfg, { ...context(), tool, platform: "linux" }, async () => ({ decision: "ack", reason: "" }));
     expect((await run("PowerShell")).action).toBe("deny");
     expect((await run("Bash")).action).toBe("allow");
   });
@@ -1322,6 +1328,78 @@ describe("PowerShell (k42)", () => {
     expect(d.reason).not.toContain("<<");
     expect(d.reason).not.toMatch(/heredoc/i);
     expect(d.reason).toMatch(/\bfile[- ](writing )?tools?\b|\b(Write|Edit) tool\b/);
+  });
+});
+
+// k47: Git Bash on Windows runs `git.exe push` and `Git Push`, so there `commands` takes the wide
+// form for the Bash tool as well. The platform is injected: `matches(..., platform)` and
+// `context.platform`, absent: `process.platform`.
+describe("Bash on Windows (k47)", () => {
+  const rule = compileRule({ id: "publish", commands: ["git push", "npm publish"], why: "Leaves this machine." }, "test");
+  const cfg = () => config([{ id: "publish", commands: ["git push"], why: "Leaves this machine." }]);
+  const ack: Assess = async () => ({ decision: "ack", reason: "" });
+  const WINDOWS = process.platform === "win32";
+
+  test.each(WIDE_HITS)("commands find %j", (text) => {
+    expect(matches(rule, text, "Bash", "win32")).toBe(true);
+  });
+
+  test.each(WIDE_MISSES)("commands leave %j alone", (text) => {
+    expect(matches(rule, text, "Bash", "win32")).toBe(false);
+  });
+
+  test.each(["linux", "darwin"] as const)("on %s only the exact form is a hit", (platform) => {
+    expect(WIDE_HITS.filter((text) => matches(rule, text, "Bash", platform))).toEqual(["git push"]);
+  });
+
+  test("PowerShell takes the wide form on every platform", () => {
+    for (const platform of ["linux", "darwin", "win32"] as const) {
+      expect(matches(rule, "git.exe Push", "PowerShell", platform), platform).toBe(true);
+    }
+  });
+
+  test("`pattern` and `unless` keep their case", () => {
+    const pattern = compileRule({ id: "r", pattern: "\\breboot\\b", why: "x" }, "test");
+    expect(matches(pattern, "REBOOT", "Bash", "win32")).toBe(false);
+    const unless = compileRule({ id: "p", commands: ["git push"], unless: "--dry-run", why: "x" }, "test");
+    expect(matches(unless, "Git Push --dry-run", "Bash", "win32")).toBe(false);
+    expect(matches(unless, "Git Push --DRY-RUN", "Bash", "win32")).toBe(true);
+  });
+
+  test("without a platform argument the running one decides", () => {
+    expect(matches(rule, "git.exe push")).toBe(WINDOWS);
+    expect(matches(rule, "git.exe push", "Bash")).toBe(WINDOWS);
+  });
+
+  test("evaluate takes the platform from the context", async () => {
+    const run = async (platform?: NodeJS.Platform) =>
+      (await evaluate("Git.exe Push", cfg(), { ...context(), ...(platform ? { platform } : {}) }, ack)).action;
+    expect(await run("win32")).toBe("deny");
+    expect(await run("linux")).toBe("allow");
+    expect(await run("darwin")).toBe("allow");
+    expect(await run()).toBe(WINDOWS ? "deny" : "allow");
+  });
+
+  test("a safe heredoc stays data on Windows, the command outside it does not", async () => {
+    const ctx = { ...context(), platform: "win32" as const };
+    const heredoc = "cat > notes.md <<'EOF'\ngit.exe push\nEOF";
+    expect((await evaluate(heredoc, cfg(), ctx, ack)).action).toBe("allow");
+    expect((await evaluate(`${heredoc}\ngit.exe push`, cfg(), ctx, ack)).action).toBe("deny");
+  });
+
+  // Rule files are shared between machines: the examples hold, or not, the same everywhere.
+  // selftest takes no platform, so Windows is simulated on the process itself.
+  test.each([process.platform, "win32", "linux"])("selftest compares exactly, running on %s", (platform) => {
+    const example = (examples: { hit?: string[]; miss?: string[] }) =>
+      rules([{ id: "publish", commands: ["git push"], why: "x", examples }]);
+    const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...real, value: platform });
+    try {
+      expect(selftest(example({ hit: ["git push"], miss: ["Git Push", "git.exe push"] }))).toEqual([]);
+      expect(selftest(example({ hit: ["Git Push"] }))).toEqual(["[publish] should match, does not: Git Push"]);
+    } finally {
+      Object.defineProperty(process, "platform", real);
+    }
   });
 });
 

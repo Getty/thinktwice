@@ -19,7 +19,9 @@ const USAGE = `thinktwice: a pause before risky shell commands
   thinktwice log [-n N]      the last refusals and acknowledgements
 
 \`check\` leaves handlers alone unless --assess is given. With --powershell the
-command is checked as one of the PowerShell tool, otherwise as one of Bash.`;
+command is checked as one of the PowerShell tool, otherwise as one of Bash; on
+Windows \`commands\` match as in PowerShell for both. \`selftest\` reads the
+examples as Bash commands and compares \`commands\` exactly on every platform.`;
 
 export interface Io {
   env: Env;

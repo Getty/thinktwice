@@ -1,12 +1,12 @@
 # thinktwice
 
 A pause before risky shell commands, for Claude Code users who let an agent run Bash or
-PowerShell, bypass mode included. thinktwice is a `PreToolUse` hook on Claude Code's two shell
-tools, `Bash` and `PowerShell` (below, a "shell command" is a command of either): when one of
-your rules matches the text of a command, the command is stopped and the agent reads why.
-Claude Code documents a hook's refusal as binding in
-every permission mode, bypass included (seen with thinktwice in headless sessions, in the
-`default`, `acceptEdits`, `bypassPermissions` and `plan` modes).
+PowerShell, bypass mode included. thinktwice is a `PreToolUse` hook on Claude Code's tools
+`Bash`, `PowerShell` and `Monitor` (below, a "shell command" is a command of any of them; see
+"What is checked"): when one of your rules matches the text of a command, the command is
+stopped and the agent reads why. Claude Code documents a hook's refusal as binding in every
+permission mode, bypass included (seen with thinktwice in headless sessions, in the `default`,
+`acceptEdits`, `bypassPermissions` and `plan` modes).
 
 - **Your rules decide, not a model.** A rule is a regex or a list of commands. Whether a
   command is stopped is decided by matching its text, nothing else.
@@ -16,8 +16,7 @@ every permission mode, bypass included (seen with thinktwice in headless session
 - **It is a pause, not a sandbox.** It reads command text. A command that does the same
   thing in a way none of your rules matches runs: a variable or `eval` hides a target, and a
   script written in one command and run in the next is two commands, each checked on its
-  own. It sees the `Bash` and `PowerShell` tools only: Claude Code's `Monitor` tool also runs
-  a shell command, on every platform, and thinktwice does not check it.
+  own. Some commands run without a tool call and are not checked ("What is checked").
   An agent can edit or delete any of its configuration files (the user's, the
   project's, the local one) with an ordinary command; one in a live run offered to. A
   rule's words match wherever they stand, in a commit message or a `grep` pattern too: with
@@ -37,6 +36,35 @@ Missing: an acknowledgement. It needs the user's approval of this action, given 
 Without such words: do not acknowledge. Tell the user what you would run and why, and ask.
 ```
 
+## What is checked
+
+| In Claude Code | Checked |
+|---|---|
+| `Bash` | yes, also a background run and a call in a subagent (both reach the hook: measured) |
+| `PowerShell` | yes, see "Windows and PowerShell" |
+| `Monitor` with a command | yes, exactly like Bash; in the log and for a handler its `tool` is `Bash` |
+| `Monitor` on a WebSocket | no: it runs no command |
+| `Agent`, `Workflow`, scheduled prompts (`CronCreate`, `ScheduleWakeup`) | they run no shell command themselves; the shell calls they lead to are checked: in a subagent measured, and documented (hooks run inside subagents); for a scheduled prompt it follows from its running as a normal turn of the session (not measured) |
+| `REPL` (Code Mode) | the `Bash` calls in its code reach the hook as `Bash` (documented, not run with thinktwice) |
+| commands a skill injects while it loads (`` !`command` ``) | **no**: no `PreToolUse` hook fires for them (documented; measured: a command that a `block` rule matches ran). Claude Code has the event `PreSkillShellCommand` for them, which thinktwice does not use yet |
+| MCP tools the agent calls (`mcp__…`) | **no**, also when the server's tool runs shell commands: the hook's matcher does not cover them (from the matcher, not measured) |
+| what Claude Code starts itself: plugin monitors, hooks, MCP and language servers | **no**: no tool call (documented) |
+| commands you type yourself with `!` | **no**: not a tool call of the agent |
+| `RemoteTrigger` | **no**: its tasks run in the cloud, outside this machine's hooks |
+
+Measured means Claude Code 2.1.356 with Haiku in headless sessions (`claude -p`) on Linux.
+Through Monitor, in the `bypassPermissions` and `default` modes alike: a harmless command ran;
+an `ack` rule refused its command, which ran with its `# ack:` line; a `block` rule's command
+never ran, not with an ack line either; an `ask` rule ended as a denial. A crashing check
+blocked the Monitor command (run in `bypassPermissions` only). A refusal shows as
+`PreToolUse:Monitor hook error:`. A Monitor command that is let through runs in `/bin/bash`.
+
+A `Bash` matcher gets a Monitor command as a `Bash` call from Claude Code 2.1.314 on
+(documented); with the earlier matcher `Bash|PowerShell` a refusal held too (measured). Naming
+`Monitor` in the matcher covers versions before 2.1.314, by the documentation. Not run: a
+WebSocket Monitor, Windows (Monitor exists there only with Git Bash, documented), macOS, a
+version before 2.1.314. For Codex see "Codex".
+
 ## Install
 
 In Claude Code, from Getty's marketplace:
@@ -50,9 +78,10 @@ Then start a new session.
 
 The marketplace installs the latest release, 0.11.2; this README describes `main`, which is
 ahead of it. Not in 0.11.2: the check of the PowerShell tool (its commands run unchecked
-there) and the starter rules for Windows, the Codex plugin, the install of Bun at session
-start, and blocking when the hook itself fails (in 0.11.2 the command then runs unchecked).
-See [Changes](Changes).
+there), the wider match of `commands` in the Bash tool on Windows, the starter rules for
+Windows, the Codex plugin, the install of Bun at session start, and blocking when the hook
+itself fails (in 0.11.2 the command then runs unchecked). Monitor commands are checked in
+0.11.2 only from Claude Code 2.1.314 on (documented). See [Changes](Changes).
 
 To run `main` from a checkout (nothing to build, `dist/` is committed):
 
@@ -210,33 +239,32 @@ two PowerShells. A smaller Windows job installs Bun through `getty-bun.cmd` unde
 PowerShell 5.1, runs the typecheck and the tests on the committed `dist/`, and runs the same
 script under Windows PowerShell 5.1, PowerShell 7 and Git Bash, the shells Claude Code may
 run the hook lines in there. All three jobs passed in CI (ubuntu-latest, macos-latest,
-windows-latest) with the present hook lines, those for Codex included. With the check of the
-PowerShell tool and the starter rules for Windows they have not run yet.
+windows-latest) with the hook lines, those for Codex included, the check of the PowerShell tool
+and the starter rules for Windows. With `Monitor` in the matcher and the wider match of
+`commands` in the Bash tool on Windows they have not run yet.
 
 ### Windows and PowerShell
 
 On Windows, Claude Code has a tool `PowerShell` beside `Bash`, and an agent picks it by itself.
 Without Git Bash there is only `PowerShell` (documented). thinktwice checks both with the same
-rules, actions and `# ack:` lines. What differs for a command of the PowerShell tool:
+rules, actions and `# ack:` lines.
 
-- `commands` ignore case and also find the program with an extension or as a quoted path:
-  `git push` finds `Git Push`, `git.exe push` and `& "C:\Program Files\Git\cmd\git.exe" push`,
-  `npm publish` finds `npm.cmd publish`.
+In the PowerShell tool, and on Windows in the Bash tool too, `commands` ignore case and also
+find the program with an extension or as a quoted path: `git push` finds `Git Push`,
+`git.exe push` and `& "C:\Program Files\Git\cmd\git.exe" push`, `npm publish` finds
+`npm.cmd publish`. So an entry that depends on case stops more there: `git branch -D` also stops
+`git branch -d`. In the Bash tool on Linux and macOS, and in WSL, which is a Linux, `commands`
+match exactly as written. `thinktwice selftest` compares exactly on every platform, since rule
+files are shared between machines. The match in the Bash tool on Windows is covered by unit tests
+with a set platform only; it has not run on Windows.
+
+What else differs for a command of the PowerShell tool:
+
 - `pattern` and `unless` apply as written: start them with `(?i)`, since PowerShell ignores case.
 - There is no heredoc exception. The whole command after its `# ack:` lines is checked,
   here-strings (`@'…'@`) included; long content or notes go through the agent's file tools.
 
-**Known gap:** in the Bash tool, `commands` match exactly as written. Git Bash on Windows runs
-`git.exe push` and `Git Push` too, and a rule with `"commands": ["git push"]` does not stop them
-there. A `pattern` beside the `commands` does:
-
-```json
-{ "id": "publish", "commands": ["git push"], "pattern": "(?i)\\bgit(\\.exe)?[\"']?\\s+push\\b", "why": "Pushes code." }
-```
-
-It covers these forms, not options in between (`git.exe -C ../lib push`).
-
-Both tools share two more gaps: a `commands` entry does not match across a line continuation
+Both tools share two gaps: a `commands` entry does not match across a line continuation
 between its words (`\` in Bash, a backtick in PowerShell, at the end of the line), nor past an
 option whose quoted value contains a blank before the subcommand (`git -C "C:\my repo" push`).
 
@@ -264,7 +292,8 @@ without a path, and after `sudo`, `ssh HOST`, `psexec HOST`, `cmd /c`, `powershe
 `Start-Process`, `start`, `call`, `exec`, `nohup`, `time`, `then`, `do` and `else`. Behind anything
 else it is missed (`env X=1 shutdown /s`, `if exist x shutdown /s`).
 
-Run live on 2026-12-22 on a Windows 11 test machine with Git Bash: Claude Code 2.1.354 with
+Run live on 2026-12-22, before `commands` matched wider in the Bash tool and `Monitor` was in the
+matcher, on a Windows 11 test machine with Git Bash: Claude Code 2.1.354 with
 Haiku, `claude -p --plugin-dir`, with harmless marker commands and rules for them, in the Bash
 and in the PowerShell tool:
 
@@ -401,15 +430,15 @@ carry either file. Read both before working in it.
 |---|---|
 | `id` | required; letters, digits, `_`, `.`, `-`; unique within a file |
 | `why` | required; shown to the agent |
-| `commands` | a list of commands (or one string). Matches the words as whole words, with options allowed between them: `kubectl delete` also finds `kubectl -n prod delete`, `git push` also `git -C ../lib push`, not `git pushd`. A letter, digit, `_`, `.` or `-` right before or after makes a longer word: `./wipe.sh` does not find `./wipe.sh.bak`, nor `git push` the `git push.` that ends a sentence |
+| `commands` | a list of commands (or one string). Matches the words as whole words, with options allowed between them: `kubectl delete` also finds `kubectl -n prod delete`, `git push` also `git -C ../lib push`, not `git pushd`. A letter, digit, `_`, `.` or `-` right before or after makes a longer word: `./wipe.sh` does not find `./wipe.sh.bak`, nor `git push` the `git push.` that ends a sentence. In PowerShell, and in Bash on Windows, they match wider: "Windows and PowerShell" |
 | `pattern` | a JavaScript regex. A leading `(?i)`, `(?m)`, `(?s)` (or a mix, `(?im)`) sets flags. A rule needs `commands`, `pattern` or both; either one matching is a hit |
 | `unless` | a regex; when it matches too, the rule does not |
 | `action` | `ack`, `block`, `ask` or the name of a handler; default: the top-level `action`, else `ack` |
 | `check` | what to look at before acknowledging; shown with the refusal |
 | `examples` | `hit` and `miss`: commands the rule must and must not match, for `thinktwice selftest` |
 
-What the rules see in the Bash tool (for PowerShell see "Windows and PowerShell"): the whole
-command, minus its leading `# ack:` lines and minus the
+What the rules see in the Bash tool and in a Monitor command (for PowerShell see "Windows
+and PowerShell"): the whole command, minus its leading `# ack:` lines and minus the
 bodies of one kind of heredoc, but only when the command does nothing else. That heredoc is a
 line of its own with `cat` or `tee` and a quoted end word, such as `cat <<'EOF'`,
 `cat > notes.md <<'EOF'`, `cat >> log <<"EOF"` or `tee -a log.txt <<'EOF'`, or with `cat` and
@@ -550,8 +579,8 @@ the payload:
 }
 ```
 
-`tool` is the shell tool the command is for, `Bash` or `PowerShell`. `acks` holds the
-acknowledgements the command already carries for these rules.
+`tool` is the shell tool the command is for, `Bash` (a Monitor command too) or `PowerShell`.
+`acks` holds the acknowledgements the command already carries for these rules.
 
 A handler of your own that may clear commands:
 
@@ -686,7 +715,8 @@ thinktwice help | --help | -h  this list (no or another word: the list, exit 2)
 
 - `check` prints `allow`, `deny` or `ask`, the matching rules and the refusal text. It asks
   no handler unless `--assess` is given. With `--powershell` the command is checked as one of
-  the PowerShell tool, otherwise as one of Bash. It works with the valid files and names each
+  the PowerShell tool, otherwise as one of Bash; on Windows `commands` match as in PowerShell
+  for both. It works with the valid files and names each
   skipped broken file on stderr.
 - `rules` lists the files read, every rule with its action and the file it comes from
   (`(from <path>)`; a rule replaced by a later file names that file), the handlers, and
@@ -697,7 +727,7 @@ thinktwice help | --help | -h  this list (no or another word: the list, exit 2)
   skipped, with its cause (exit 1).
 - `selftest` runs every rule's `examples` and reports the problems `rules` marks with `!`; it
   exits 1 on either and names the rules without a `hit` example. It reads the examples as Bash
-  commands.
+  commands and compares `commands` exactly on every platform, Windows included.
 - `init` copies `examples/thinktwice.json` into the project's `.claude/` or, with `--user`,
   the user's; it never overwrites.
 - `log` shows the last 20 entries (`-n N`) of `log.jsonl`: commands refused by a `block` rule
@@ -706,7 +736,8 @@ thinktwice help | --help | -h  this list (no or another word: the list, exit 2)
   `denied` for a block too), sent to the prompt (`asked`), acknowledged (`acked`, with the
   reasons) or let through by a handler (`allowed`: an `allow` answer or `onError: "allow"`).
   Each command is shown by its first line after the `# ack:` lines, cut at 160 characters,
-  with `(+N lines)` for the rest. In `log.jsonl` itself each entry also has the `tool`.
+  with `(+N lines)` for the rest. In `log.jsonl` itself each entry also has the `tool`
+  (`Bash` for a Monitor command).
 
 ## Environment
 

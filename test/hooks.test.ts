@@ -34,12 +34,12 @@ const ENSURE = { type: "command", command: starter("ensure"), timeout: 600, onFa
 
 const HOOKS = readHooks("hooks.json");
 
-const MATCHER = "Bash|PowerShell";
+const MATCHER = "Bash|PowerShell|Monitor";
 const onShell = (HOOKS.PreToolUse ?? []).filter((m) => m.matcher === MATCHER).flatMap((m) => m.hooks);
 const onSessionStart = (HOOKS.SessionStart ?? []).flatMap((m) => m.hooks);
 
 describe("hooks/hooks.json", () => {
-  test("PreToolUse on Bash and PowerShell (k42): one matcher, exactly this", () => {
+  test("PreToolUse on Bash, PowerShell (k42) and Monitor (k45): one group, so no call is checked twice", () => {
     expect((HOOKS.PreToolUse ?? []).map((m) => m.matcher)).toStrictEqual([MATCHER]);
   });
 
@@ -54,9 +54,10 @@ describe("hooks/hooks.json", () => {
 });
 
 /** The line in the file that starts the hook entry. */
+// Any PreToolUse group: the matcher has its own test.
 function guardLine(): string {
-  const found = onShell.filter((h) => h.command.includes("dist/hook.js"));
-  expect(found.length, "hooks on Bash and PowerShell that start dist/hook.js").toBe(1);
+  const found = (HOOKS.PreToolUse ?? []).flatMap((m) => m.hooks).filter((h) => h.command.includes("dist/hook.js"));
+  expect(found.length, "PreToolUse hooks that start dist/hook.js").toBe(1);
   return found[0]!.command;
 }
 
@@ -68,7 +69,7 @@ function ensureLine(): string {
 }
 
 /** One hook line under `sh -c`, with `command` as the command of the recorded payload of `tool`. */
-function runLine(line: string, gettyHome: string, pluginRoot: string = ROOT, command = "rm -rf /", tool: "bash" | "powershell" = "bash") {
+function runLine(line: string, gettyHome: string, pluginRoot: string = ROOT, command = "rm -rf /", tool: "bash" | "powershell" | "monitor" = "bash") {
   const ctx = context();
   const recorded = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", `pre-tool-use.${tool}.json`), "utf8")) as Record<string, unknown>;
   const payload = JSON.stringify({ ...recorded, cwd: ctx.project, tool_input: { command } });
@@ -125,6 +126,17 @@ describe.skipIf(WIN)("the lines of hooks/hooks.json under sh -c", () => {
   test("guard, a PowerShell payload: rm -rf / is denied", async () => {
     await expectReadyRuntime();
     const r = await runLine(guardLine(), REAL_GETTY_HOME, ROOT, "rm -rf /", "powershell");
+    expect([r.code, r.stderr]).toEqual([0, ""]);
+    expect(r.stdout, "the guard said nothing: the command passed").not.toBe("");
+    const out = JSON.parse(r.stdout) as { hookSpecificOutput: Record<string, string> };
+    expect(out.hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(out.hookSpecificOutput.permissionDecisionReason).toContain("[rm-root]");
+  });
+
+  // k45; runs the committed dist/, so green only after a build.
+  test("guard, a Monitor payload: rm -rf / is denied", async () => {
+    await expectReadyRuntime();
+    const r = await runLine(guardLine(), REAL_GETTY_HOME, ROOT, "rm -rf /", "monitor");
     expect([r.code, r.stderr]).toEqual([0, ""]);
     expect(r.stdout, "the guard said nothing: the command passed").not.toBe("");
     const out = JSON.parse(r.stdout) as { hookSpecificOutput: Record<string, string> };
