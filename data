@@ -1,0 +1,24 @@
+---
+claimed_at: 2026-12-22T21:29:42Z
+claimed_by: thinktwice
+class: standard
+completed: 2026-12-22T21:29:49Z
+created: 2026-12-22T19:43:52Z
+id: 47
+priority: medium
+started: 2026-12-22T21:10:30Z
+status: done
+tags:
+- windows
+- rules
+title: 'Git Bash unter Windows: git.exe push geht an commands vorbei'
+updated: 2026-12-22T21:29:49Z
+---
+
+Im Bash-Werkzeug vergleicht `commands` genau: `git.exe push`, `Git Push` und `npm.cmd publish` treffen die Regel publish nicht, Git Bash unter Windows führt sie aber aus (gesehen mit `git.exe version` und einer eigenen Regel, Claude Code 2.1.354). Im PowerShell-Werkzeug treffen sie (k42). Zu entscheiden: dieselbe Form im Bash-Werkzeug unter Windows, oder überall.
+
+2026-12-22 21:14 Decision (main agent): Bash tool on win32 uses the PowerShell-wide form of commands (ignore case, .exe/.cmd/.bat/.ps1, quoted path); linux and macOS unchanged; heredoc handling stays that of Bash; selftest stays exact, since rule files are shared between machines. Only unit tests with an injected platform, no Windows machine reachable. Step: failing tests, then the fix.
+
+Reviewed READY on the exact tree: typecheck, 1158 pass / 16 skip (Windows branches), build unchanged, hook-line 18/18; Linux x64 only. Next: commit.
+
+2026-12-22 21:29 Committed locally as 2b9585d (together with k45/k47), not pushed, no release.
