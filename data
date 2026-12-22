@@ -1,0 +1,13 @@
+---
+class: standard
+created: 2026-12-22T21:14:42Z
+id: 48
+priority: high
+status: backlog
+tags:
+- bug
+title: 'Skills: eingebettete Befehle (PreSkillShellCommand) laufen ungeprüft'
+updated: 2026-12-22T21:14:42Z
+---
+
+Measured on Claude Code 2.1.356 (Linux, headless): a command injected by a skill (!`...` in SKILL.md) runs while the skill loads; PreToolUse does not fire, thinktwice sees nothing, also when the agent invokes the skill. The event PreSkillShellCommand fires with tool_name Bash, tool_input.command, command_name, command_source, invoked_by. To settle: does the SDK codec know the event, its answer format, what versions before 2.1.332 do with an unknown event in a plugin hooks.json, how an ack could work (the agent cannot resend the text). Until then the README names the gap (k45).
