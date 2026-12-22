@@ -1,0 +1,30 @@
+---
+claimed_at: 2026-12-22T20:18:33Z
+claimed_by: thinktwice
+class: standard
+completed: 2026-12-22T20:18:33Z
+created: 2026-12-22T19:19:09Z
+id: 44
+priority: high
+started: 2026-12-22T20:18:33Z
+status: done
+tags:
+- windows
+- docs
+title: Lauf in echten Sitzungen unter Windows 11, README nachziehen
+updated: 2026-12-22T20:18:33Z
+---
+
+Headless Claude Code 2.1.354 auf einer Windows-11-Testmaschine, eigener Wegwerf-Ordner, nur harmlose Befehle: harmlos läuft; ack hält an und läuft nach Bestätigung; block läuft nie; Bash und PowerShell; Bypass-Modus; kaputte Konfiguration; ein gescheiterter Hook. Zeit je Befehl. README und skills/thinktwice sagen danach genau, was lief und was nicht.
+
+2026-12-22 19:40 Run on a Windows 11 test machine, Claude Code 2.1.354, haiku, plugin from the working tree (--plugin-dir), Bash and PowerShell tool. Held in real sessions: harmless runs; ack stops, runs after the ack line when the prompt approves; without approval nothing runs; block never runs (bypassPermissions and default mode with --allowedTools); broken config: command runs, notice to user and agent, valid file applies; throwing hook: command blocked (onFailure); first start with empty GETTY_HOME: SessionStart installs Bun (about 14 s), first command already checked; PowerShell-only session (--tools PowerShell) is checked. Finding: in the Bash tool 'git.exe version' runs past a 'git version' commands rule (same for 'git.exe push' against the starter publish rule), stopped only under PowerShell. --disallowedTools Bash also removes the PowerShell tool. Not run: a session on a machine without Git Bash (hook shell PowerShell), interactive prompts, ask rules, handlers, Codex sessions. Suite there: first run 1023 pass, 114 skip, 1 fail (test/entry.test.ts pwsh 7 cli case over the 5 s default, 3.4 s alone); timeout raised to 30 s, second run 1024 pass, 114 skip, 0 fail. Hook lines: all ok under Windows PowerShell 5.1, pwsh 7, Git Bash. Guard line per command, median of 15: Git Bash 1.30 s, PS 5.1 1.30 s, pwsh 1.42 s; with ensure in parallel 1.34 / 1.43 / 1.55 s; in sessions median 2.0 s (43 calls, 3 sessions at once). Card stays open for README and skills/thinktwice.
+
+2026-12-22 19:43 Texts updated (thinktwice-worker): README.md (new section 'Windows and PowerShell'), skills/thinktwice/SKILL.md, references/runtime.md. JSON examples parse, the (?i) pattern example checked against the listed forms, starter-rule gaps checked with check. Manifests need no change. Next: review.
+
+2026-12-22 19:51 README 'Windows and PowerShell' corrected after review: what ran in which permission mode, the gaps Bash and PowerShell share, the forms the Windows rules miss.
+
+2026-12-22 19:52 Default-Modus mit --allowedTools, je Werkzeug: harmlos lief, ack und block hielten an; der Lauf nach der Ack-Zeile kam nur im Bypass-Modus vor. Git --version und GIT.EXE --version laufen in Git Bash unter Windows (betrifft k47).
+
+2026-12-22 20:17 Endgültiger Stand auf der Windows-11-Testmaschine: Typecheck ok, Suite 1024 pass, 114 skip, 0 fail, hook-line.ts ok. dist/ und hooks/ unverändert seit den Sitzungen; danach änderten sich nur Beispielregeln und README. Review: READY.
+
+2026-12-22 20:18 Committed in f5d3b62 (README, skills/thinktwice, docs/handoff.md; local, not pushed).
