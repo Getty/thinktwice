@@ -182,10 +182,11 @@ function cases(launch: Launch, cli: (args: string[]) => string[], cliName: strin
     expect(Object.keys(env).filter((k) => k.startsWith("GETTY_BUN_"))).toEqual([]);
   });
 
+  // Two starts through the launcher: about 3.5 s under PowerShell 7 alone, more than the default 5 s in a full run.
   test(cliName, async () => {
     expect(await start(cli(["--version"]), "")).toEqual({ code: 0, stdout: `thinktwice ${VERSION}\n`, stderr: "" });
-    expect(await start(cli(["selftest"]), "")).toEqual({ code: 0, stdout: "thinktwice: 8 rules, all examples hold\n", stderr: "" });
-  });
+    expect(await start(cli(["selftest"]), "")).toEqual({ code: 0, stdout: "thinktwice: 11 rules, all examples hold\n", stderr: "" });
+  }, 30_000);
 }
 
 // bin/thinktwice is a sh script: its own test (the command the plugin puts on PATH) stays on sh.

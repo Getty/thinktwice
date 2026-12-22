@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 
 import { ConfigError, checkUrl, expandEnv, stateDir } from "./config.ts";
 import { McpError, callTool } from "./mcp.ts";
-import type { Assess, Context, Handler, Rule, Verdict } from "./types.ts";
+import type { Assess, Context, Handler, Rule, ShellTool, Verdict } from "./types.ts";
 import { VERSION } from "./version.ts";
 
 const DECISIONS = ["ack", "deny", "ask", "allow"];
@@ -27,6 +27,7 @@ export class HandlerError extends Error {}
 
 export interface Payload {
   thinktwice: 1;
+  tool: ShellTool;
   command: string;
   rules: { id: string; why: string; check?: string }[];
   acks: Record<string, string>;
@@ -41,6 +42,7 @@ export function buildPayload(rules: Rule[], command: string, acks: Record<string
   const ids = rules.map((r) => r.id);
   return {
     thinktwice: 1,
+    tool: ctx.tool ?? "Bash",
     command,
     rules: rules.map((r) => ({ id: r.id, why: r.why, ...(r.check ? { check: r.check } : {}) })),
     acks: Object.fromEntries(Object.entries(acks).filter(([id]) => ids.includes(id))),
@@ -193,7 +195,7 @@ export async function callMcp(handler: Handler, payload: Payload, ctx: Context):
 function cacheFile(name: string, handler: Handler, rules: Rule[], text: string, ctx: Context): string {
   // every setting that shapes the verdict is part of the key; the keeping time is not
   const { cache: _, ...settings } = handler;
-  const key = JSON.stringify([ctx.sessionId ?? "", name, settings, rules.map((r) => r.id).sort(), text]);
+  const key = JSON.stringify([ctx.sessionId ?? "", ctx.tool ?? "Bash", name, settings, rules.map((r) => r.id).sort(), text]);
   return join(stateDir(ctx), "cache", createHash("sha256").update(key).digest("hex") + ".json");
 }
 

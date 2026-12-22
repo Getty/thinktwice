@@ -1,14 +1,24 @@
 Revision history for thinktwice
 
 {{$NEXT}}
+  - Claude Code's PowerShell tool is checked like Bash; until now its
+    commands ran unchecked. There `commands` ignore case and also find
+    `git.exe push`, `npm.cmd publish` and a quoted path to the program, and
+    heredocs and here-strings are checked whole. `thinktwice check
+    --powershell` checks a command that way; the log and the handler payload
+    name the `tool`.
+  - Three starter rules for Windows: `win-delete` (block), `win-disk` and
+    `win-power`. An existing `thinktwice.json` does not get them by itself:
+    copy them from `examples/thinktwice.json`.
   - A hook that fails no longer lets the command run: when the check crashes,
     times out, prints invalid output or finds a damaged Bun, Claude Code
     (2.1.295 or later) blocks the command. While the check keeps failing, every
-    Bash command is blocked, also on systems the runtime does not support
-    (musl, Windows on ARM); README, "When the hook itself fails", has the way
-    out.
-  - Bun is installed at session start, otherwise with the first Bash command,
-    which then runs unchecked. A failed download still blocks nothing.
+    Bash and PowerShell command is blocked, also on systems the runtime does
+    not support (musl, Windows on ARM); README, "When the hook itself fails",
+    has the way out.
+  - Bun is installed at session start, otherwise with the first Bash or
+    PowerShell command, which then runs unchecked. A failed download still
+    blocks nothing.
   - Codex: the plugin has a manifest and hooks for Codex. Approve them in
     /hooks after installing, and from Codex 0.164 on after every update: until
     then Codex skips them and Bash runs unchecked. An `ask` rule refuses there.

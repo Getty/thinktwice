@@ -585,3 +585,98 @@ describe("length limit at the hook (k30)", () => {
     expect(await hook(claudeCode, claudeInput(sized(LIMIT + 1)), env)).toEqual({ code: 0, stdout: "", json: undefined, stderr: "" });
   });
 });
+
+// k42: the PowerShell tool of Claude Code (input shape recorded on Claude Code 2.1.354, Windows).
+describe("the PowerShell tool (k42)", () => {
+  const PS = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "pre-tool-use.powershell.json"), "utf8")) as Record<string, unknown>;
+  const psInput = (command: string, extra: Record<string, unknown> = {}) => ({ ...PS, tool_input: { command }, ...extra });
+  const reasonOf = (r: { json?: { hookSpecificOutput: Record<string, string> } }) => {
+    expect(r.json?.hookSpecificOutput.permissionDecision).toBe("deny");
+    return r.json!.hookSpecificOutput.permissionDecisionReason!;
+  };
+
+  test("the recorded harmless command: no decision, no log", async () => {
+    const { ctx, env } = project();
+    expect(await hook(claudeCode, PS, env)).toEqual({ code: 0, stdout: "", json: undefined, stderr: "" });
+    expect(logEntries(ctx)).toEqual([]);
+  });
+
+  test("an ack rule stops the command, and the log names the tool", async () => {
+    const { ctx, env } = project();
+    const r = await hook(claudeCode, psInput("zfs destroy tank/old"), env);
+    expect(reasonOf(r)).toContain("# ack:zfs-destroy <reason");
+    expect(logEntries(ctx)).toMatchObject([
+      { event: "denied", tool: "PowerShell", rules: ["zfs-destroy"], session: PS.session_id, cwd: PS.cwd, command: "zfs destroy tank/old" },
+    ]);
+  });
+
+  test("a Bash entry in the log names Bash", async () => {
+    const { ctx, env } = project();
+    await hook(claudeCode, claudeInput("reboot"), env);
+    expect(logEntries(ctx)).toMatchObject([{ tool: "Bash" }]);
+  });
+
+  test.each([["LF", "\n"], ["CRLF", "\r\n"]])("an ack line ending in %s lets it run and is logged", async (_name, eol) => {
+    const { ctx, env } = project();
+    const r = await hook(claudeCode, psInput(`# ack:zfs-destroy the user approved deleting tank/old${eol}zfs destroy tank/old`), env);
+    expect(r).toEqual({ code: 0, stdout: "", json: undefined, stderr: "" });
+    expect(logEntries(ctx)).toMatchObject([
+      { event: "acked", tool: "PowerShell", rules: ["zfs-destroy"], acks: { "zfs-destroy": "the user approved deleting tank/old" } },
+    ]);
+  });
+
+  test("a block cannot be acknowledged", async () => {
+    const { ctx, env } = project();
+    const r = await hook(claudeCode, psInput("# ack:rm-rf-root,rm-r the user approved exactly this\r\nrm -rf /"), env);
+    expect(reasonOf(r)).toContain("[rm-rf-root] blocked");
+    expect(logEntries(ctx)).toMatchObject([{ event: "blocked", tool: "PowerShell" }]);
+  });
+
+  test("`commands` find the PowerShell forms", async () => {
+    const { env } = project([{ id: "publish", commands: ["git push"], why: "Leaves this machine." }]);
+    const r = await hook(claudeCode, psInput('& "C:\\Program Files\\Git\\cmd\\git.exe" Push'), env);
+    expect(reasonOf(r)).toContain("[publish]");
+  });
+
+  test("a here-string holding a rule word is checked", async () => {
+    const { env } = project();
+    reasonOf(await hook(claudeCode, psInput("$s = @'\r\nzfs destroy tank/old\r\n'@\r\nSet-Content notes.md $s"), env));
+  });
+
+  test("a text that is a safe heredoc for Bash is checked whole", async () => {
+    const { env } = project();
+    const command = "cat > notes.md <<'EOF'\nzfs destroy tank/old\nEOF";
+    expect((await hook(claudeCode, claudeInput(command), env)).stdout).toBe("");
+    expect(reasonOf(await hook(claudeCode, psInput(command), env))).toContain("[zfs-destroy]");
+  });
+
+  test("the handler is told the tool", async () => {
+    const { env } = project([{ ...RULES[1], action: "damage" }], { handlers: { damage: { type: "http", url: "https://judge.example/a" } } });
+    const seen: Context[] = [];
+    const allow: Assess = async (_name, _h, _rules, _command, _text, _acks, c) => {
+      seen.push(c);
+      return { decision: "allow", reason: "a test VM" } satisfies Verdict;
+    };
+    await hook(claudeCode, psInput("reboot"), env, allow);
+    expect(seen.map((c) => c.tool)).toEqual(["PowerShell"]);
+  });
+
+  test("a broken file: the same notices as for Bash", async () => {
+    const { ctx, env } = project();
+    const path = writeConfig(ctx, "{broken", "local");
+    // a command that goes on: the user's notice and the agent's context
+    const passed = await hook(claudeCode, psInput("Write-Output ps-hello"), env);
+    expectContext(notice(passed), path);
+    expect(passed.stdout).toBe((await hook(claudeCode, claudeInput("ls"), env)).stdout);
+    // a refusal: the notice for the user, and in the reason
+    const denied = notice(await hook(claudeCode, psInput("reboot"), env));
+    expect(denied.systemMessage).toContain(path);
+    expect(denied.hookSpecificOutput!.permissionDecisionReason).toContain(denied.systemMessage!);
+    expect(denied).toEqual(notice(await hook(claudeCode, claudeInput("reboot"), env)));
+  });
+
+  test("another tool is left alone", async () => {
+    const { env } = project();
+    expect((await hook(claudeCode, psInput("reboot", { tool_name: "Read" }), env)).stdout).toBe("");
+  });
+});

@@ -1,5 +1,8 @@
 export type Env = Readonly<Record<string, string | undefined>>;
 
+/** The host's shell tool a command is for. */
+export type ShellTool = "Bash" | "PowerShell";
+
 export interface RuleExamples {
   hit?: string[];
   miss?: string[];
@@ -15,6 +18,8 @@ export interface Rule {
   /** The file the rule came from. */
   source: string;
   matchers: RegExp[];
+  /** The same for PowerShell: `commands` compiled in its forms, `pattern` as in `matchers`. */
+  powershellMatchers: RegExp[];
   unless?: RegExp;
   /** `pattern` and `unless` as written in the file, for the warning of `slowPatterns`. */
   pattern?: string;
@@ -76,6 +81,8 @@ export interface Verdict {
 
 /** Where a command comes from and where thinktwice keeps its files. */
 export interface Context {
+  /** The tool the command is for; absent: Bash. */
+  tool?: ShellTool;
   env: Env;
   home: string;
   /** The folder the session started in: CLAUDE_PROJECT_DIR, else the working directory. */

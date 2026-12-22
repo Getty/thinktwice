@@ -9,7 +9,7 @@
 //   <name>   ask the handler of that name (an HTTPS endpoint or an MCP tool)
 //            what the damage could be; its answer becomes one of the above
 
-import type { Assess, Config, Context, Rule } from "./types.ts";
+import type { Assess, Config, Context, Rule, ShellTool } from "./types.ts";
 
 export const MIN_REASON = 15;
 export const BUILTIN_ACTIONS: readonly string[] = ["ack", "block", "ask"];
@@ -65,11 +65,17 @@ const GAP = "(?:\\s+-\\S+(?:\\s+[^\\s-]\\S*)??)*?\\s+";
 
 export class RuleError extends Error {}
 
-/** The regex for one `commands` entry such as "git push". */
-export function commandRegex(phrase: string): string {
+// What PowerShell allows after a program's name: an extension, then the closing quote of
+// `& "C:\...\git.exe" push`. Neither can start a GAP, so each text still has one way to match
+// and the running time stays that of the Bash form.
+const POWERSHELL_NAME_END = "(?:\\.(?:exe|cmd|bat|ps1))?[\"']?";
+
+/** The regex for one `commands` entry such as "git push"; for PowerShell to be compiled with the flag `i`. */
+export function commandRegex(phrase: string, tool: ShellTool = "Bash"): string {
   const words = phrase.split(/\s+/).filter(Boolean);
   if (words.length === 0) throw new RuleError("empty entry in 'commands'");
   const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (tool === "PowerShell") escaped[0] += POWERSHELL_NAME_END;
   return "(?<![\\w.-])" + escaped.join(GAP) + "(?![\\w.-])";
 }
 
@@ -118,11 +124,14 @@ export function compileRule(raw: unknown, source: string): Rule {
   if (action !== undefined && (typeof action !== "string" || !ID_RE.test(action))) {
     throw new RuleError(`rule '${id}': unusable action ${JSON.stringify(action)}`);
   }
-  const rule: Rule = { id, why: r.why, source, matchers: [] };
+  const rule: Rule = { id, why: r.why, source, matchers: [], powershellMatchers: [] };
   try {
     rule.matchers = (commands as string[]).map((c) => new RegExp(commandRegex(c)));
+    rule.powershellMatchers = (commands as string[]).map((c) => new RegExp(commandRegex(c, "PowerShell"), "i"));
     if (r.pattern) {
-      rule.matchers.push(toRegExp(r.pattern as string));
+      const pattern = toRegExp(r.pattern as string);
+      rule.matchers.push(pattern);
+      rule.powershellMatchers.push(pattern);
       rule.pattern = r.pattern as string;
     }
     if (r.unless) {
@@ -141,8 +150,8 @@ export function compileRule(raw: unknown, source: string): Rule {
   return rule;
 }
 
-export function matches(rule: Rule, text: string): boolean {
-  if (!rule.matchers.some((rx) => rx.test(text))) return false;
+export function matches(rule: Rule, text: string, tool: ShellTool = "Bash"): boolean {
+  if (!(tool === "PowerShell" ? rule.powershellMatchers : rule.matchers).some((rx) => rx.test(text))) return false;
   return !(rule.unless && rule.unless.test(text));
 }
 
@@ -200,9 +209,10 @@ export function stripHeredocs(command: string): string {
   return out.join("\n");
 }
 
-/** The part of a command the rules look at. */
-export function checkedText(command: string): string {
-  return stripHeredocs(stripAcks(command));
+/** The part of a command the rules look at. PowerShell has no heredocs: there only the ack lines go. */
+export function checkedText(command: string, tool: ShellTool = "Bash"): string {
+  const text = stripAcks(command);
+  return tool === "PowerShell" ? text : stripHeredocs(text);
 }
 
 interface Group {
@@ -249,16 +259,20 @@ function describe(group: Group, rules: Rule[], out: string[], asksAck = false): 
 /**
  * The longest text (`checkedText`, in UTF-16 code units) the rules are run on. A rule can take
  * time that grows with the square of the length or faster; above this a command is stopped
- * unchecked. Agents send long content as quoted heredocs, whose bodies `checkedText` drops.
+ * unchecked. In Bash, agents send long content as quoted heredocs, whose bodies `checkedText` drops.
  */
 export const MAX_CHECKED = 32 * 1024;
 
-function tooLong(length: number): string {
+function tooLong(length: number, tool: ShellTool): string {
+  const how =
+    tool === "PowerShell"
+      ? "Write long content to a file first, with your file writing tool, not with a command.\n\n"
+      : "Write long content to a file first, in a command of its own; the body of a quoted heredoc is not checked:\n\n" +
+        "    cat > FILE <<'EOF'\n    ...\n    EOF\n\n";
   return (
     `thinktwice: this command was stopped. It is too long to check: ${length} characters, ` +
     `the limit is ${MAX_CHECKED} (32 KiB). It was not checked against any rule, and an acknowledgement does not lift this stop.\n\n` +
-    "Write long content to a file first, in a command of its own; the body of a quoted heredoc is not checked:\n\n" +
-    "    cat > FILE <<'EOF'\n    ...\n    EOF\n\n" +
+    how +
     "Then run a shorter command that uses the file, or split the command into shorter ones."
   );
 }
@@ -266,16 +280,17 @@ function tooLong(length: number): string {
 /** Decide about one command. `assess` asks a handler; rules alone decide whether it is asked. */
 export async function evaluate(command: string, config: Config, context: Context, assess: Assess): Promise<Decision> {
   const acks = parseAcks(command);
-  const text = checkedText(command);
+  const tool = context.tool ?? "Bash";
+  const text = checkedText(command, tool);
   const d: Decision = { action: "allow", hits: [], acked: [], verdicts: {}, reason: "", blocked: false };
   // with no rule loaded there is nothing to check, so no limit to hold (k33)
   if (config.rules.length > 0 && text.length > MAX_CHECKED) {
     // the safe side: no rule is run on it, no handler asked, no acknowledgement counts
     d.action = "deny";
-    d.reason = tooLong(text.length);
+    d.reason = tooLong(text.length, tool);
     return d;
   }
-  d.hits = config.rules.filter((r) => matches(r, text));
+  d.hits = config.rules.filter((r) => matches(r, text, tool));
   if (d.hits.length === 0) return d;
 
   const groups: Group[] = [];

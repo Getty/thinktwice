@@ -11,13 +11,15 @@ import { VERSION } from "./version.ts";
 
 const USAGE = `thinktwice: a pause before risky shell commands
 
-  thinktwice check [--assess] '<command>'   the decision for one command
-  thinktwice rules                          the active rules and where they come from
-  thinktwice selftest                       check every rule against its examples
-  thinktwice init [--user]                  write a starter thinktwice.json
-  thinktwice log [-n N]                     the last refusals and acknowledgements
+  thinktwice check [--assess] [--powershell] '<command>'
+                             the decision for one command
+  thinktwice rules           the active rules and where they come from
+  thinktwice selftest        check every rule against its examples
+  thinktwice init [--user]   write a starter thinktwice.json
+  thinktwice log [-n N]      the last refusals and acknowledgements
 
-\`check\` leaves handlers alone unless --assess is given.`;
+\`check\` leaves handlers alone unless --assess is given. With --powershell the
+command is checked as one of the PowerShell tool, otherwise as one of Bash.`;
 
 export interface Io {
   env: Env;
@@ -69,9 +71,10 @@ const dry: Assess = async () => ({
 
 async function check(args: string[], io: Io): Promise<number> {
   const live = args.includes("--assess");
-  const rest = args.filter((a) => a !== "--assess");
-  if (rest.length !== 1) throw new Exit(2, "usage: thinktwice check [--assess] '<command>'");
-  const ctx = context(io);
+  const powershell = args.includes("--powershell");
+  const rest = args.filter((a) => a !== "--assess" && a !== "--powershell");
+  if (rest.length !== 1) throw new Exit(2, "usage: thinktwice check [--assess] [--powershell] '<command>'");
+  const ctx: Context = { ...context(io), tool: powershell ? "PowerShell" : "Bash" };
   const config = load(ctx);
   for (const line of brokenLines(config)) io.err(line);
   const d = await evaluate(rest[0]!, config, ctx, live ? assess : dry);

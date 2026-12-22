@@ -39,7 +39,7 @@ describe("thinktwice", () => {
     expect((await cli(["-V"])).out).toBe(`thinktwice ${VERSION}`);
     const help = await cli(["help"]);
     expect(help.code).toBe(0);
-    expect(help.out).toContain("thinktwice check [--assess] '<command>'");
+    expect(help.out).toContain("thinktwice check [--assess] [--powershell] '<command>'");
     expect((await cli([])).code).toBe(2);
     expect((await cli(["frobnicate"])).code).toBe(2);
   });
@@ -119,7 +119,7 @@ describe("check", () => {
 
   test("usage", async () => {
     expect((await cli(["check"], withRules())).code).toBe(2);
-    expect((await cli(["check", "a", "b"], withRules())).err).toBe("usage: thinktwice check [--assess] '<command>'");
+    expect((await cli(["check", "a", "b"], withRules())).err).toBe("usage: thinktwice check [--assess] [--powershell] '<command>'");
   });
 
   test("a handler is asked only with --assess", async () => {
@@ -209,7 +209,7 @@ describe("unknown rule keys (k19)", () => {
 describe("selftest", () => {
   test("the starter rules in examples/ hold", async () => {
     const r = await cli(["selftest"], context(), { THINKTWICE_CONFIG: EXAMPLES });
-    expect(r).toEqual({ code: 0, out: "thinktwice: 8 rules, all examples hold", err: "" });
+    expect(r).toEqual({ code: 0, out: "thinktwice: 11 rules, all examples hold", err: "" });
   });
 
   test("a failing example, a rule without one, a problem", async () => {
@@ -384,5 +384,46 @@ describe("slow patterns (k30)", () => {
     const r = await cli(["selftest"], ctx);
     expect(r.code).toBe(0);
     expect(r.out).not.toContain("quadratic");
+  });
+});
+
+describe("check --powershell (k42)", () => {
+  const publish = [{ id: "publish", commands: ["git push"], why: "Leaves this machine." }];
+
+  test("the command is checked as a PowerShell command", async () => {
+    const ctx = withRules(publish);
+    expect((await cli(["check", "Git.exe Push"], ctx)).out).toBe("allow  (rules: none)");
+    const r = await cli(["check", "--powershell", "Git.exe Push"], ctx);
+    expect([r.code, r.err]).toEqual([0, ""]);
+    expect(r.out).toStartWith("deny  (rules: publish)");
+  });
+
+  test("a Bash heredoc is checked whole", async () => {
+    const command = "cat > f <<'EOF'\nzfs destroy tank/old\nEOF";
+    const ctx = withRules();
+    expect((await cli(["check", command], ctx)).out).toBe("allow  (rules: none)");
+    expect((await cli(["check", "--powershell", command], ctx)).out).toStartWith("deny  (rules: zfs-destroy)");
+  });
+
+  test("with --assess the handler is told the tool", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        bodies.push((await req.json()) as Record<string, unknown>);
+        return Response.json({ decision: "deny", reason: "no" });
+      },
+    });
+    try {
+      const ctx = withRules([{ ...RULES[1], action: "damage" }], {
+        handlers: { damage: { type: "http", url: `http://127.0.0.1:${server.port}/`, cache: 0 } },
+      });
+      await cli(["check", "--assess", "--powershell", "reboot"], ctx);
+      await cli(["check", "--assess", "reboot"], ctx);
+      expect(bodies.map((b) => [b.tool, b.command])).toEqual([["PowerShell", "reboot"], ["Bash", "reboot"]]);
+    } finally {
+      server.stop(true);
+    }
   });
 });

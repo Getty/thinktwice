@@ -154,6 +154,131 @@
           "redis-cli INFO keyspace", "mongosh app --eval 'db.stats()'"
         ]
       }
+    },
+    {
+      "id": "win-delete",
+      "action": "block",
+      "pattern": "(?i)(?<![\\w.$:%},-])(?:(?:remove-item|ri|rm|rd|rmdir|del|erase)(?=[ \\t]{1,32}(?:[`^\\\\]\\r?\\n[ \\t]{0,32})?(?:(?!(?:\\S{0,32}[^\\w\\s])?(?:remove-item|ri|rm|rd|rmdir|del|erase)(?:\\s|//?[a-z](?!\\w)))(?:[^\\s;|&{}]|\\$\\{[\\w:()]{1,40}\\}){1,200}[ \\t]{1,32}(?:[`^\\\\]\\r?\\n[ \\t]{0,32})?){0,24}?-(?:r(?:e(?:c(?:u(?:r(?:se?)?)?)?)?)?(?!:\\s{0,4}\\$?(?:false|null|0))|[fivd]{0,4}r[rfivd]{0,4}|-recursive)(?![\\w-]))|(?:rd|rmdir|del|erase)(?=(?:(?://?[a-z]){0,4}[ \\t]{1,32}(?:[`^\\\\]\\r?\\n[ \\t]{0,32})?(?:(?!(?:\\S{0,32}[^\\w\\s])?(?:remove-item|ri|rm|rd|rmdir|del|erase)(?:\\s|//?[a-z](?!\\w)))(?:[^\\s;|&{}]|\\$\\{[\\w:()]{1,40}\\}){1,200}[ \\t]{1,32}(?:[`^\\\\]\\r?\\n[ \\t]{0,32})?){0,24}?)?(?://?[a-z]){0,4}//?s(?![\\w.\\\\-])))(?://?[a-z]){0,4}[ \\t]{1,32}(?:[`^\\\\]\\r?\\n[ \\t]{0,32})?(?:(?!(?:\\S{0,32}[^\\w\\s])?(?:remove-item|ri|rm|rd|rmdir|del|erase)(?:\\s|//?[a-z](?!\\w)))(?:[^\\s;|&(){}#]|\\$\\{[\\w:()]{1,40}\\}|@\\(){1,200}[ \\t]{1,32}(?:[`^\\\\]\\r?\\n[ \\t]{0,32})?){0,24}?(?:-[a-z]{1,11}:)?(?:@\\()?(?:[^\\s;|&(){}#,]{1,200},){0,16}?(?:\\\\?[\"']{1,2}(?:[\\\\/]{1,2}(?:\\*(?:\\.\\*)?)?|(?:(?:[\\\\/]{1,4}[?.][\\\\/]{1,4})?[a-z]:|(?:/mnt)?/[a-z](?=/)|[$%]\\{?(?:env:)?(?:system|home)drive[}%]?)(?:[\\\\/]{1,4}(?:windows(?:[\\\\/]{1,4}(?:system32|syswow64))?|(?:users|documents and settings)(?:[\\\\/]{1,4}[^\\\\/\"'\\r\\n;|&]{1,64})?|program files(?: \\(x86\\))?|progra~\\d|programdata))?|[\\\\/]{1,4}(?:windows(?:[\\\\/]{1,4}(?:system32|syswow64))?|users(?:[\\\\/]{1,4}[^\\\\/\"'\\r\\n;|&]{1,64})?|program files(?: \\(x86\\))?|programdata)|(?:/mnt)?/[c-e]|~|[$%]\\{?(?:env:)?homedrive[}%]?[$%]\\{?(?:env:)?homepath[}%]?|[$%]\\{?(?:env:)?(?:home(?:path)?|userprofile|(?<=[%:])public|allusersprofile|programdata|programw6432|programfiles(?:\\(x86\\))?|(?:systemroot|windir)(?:[}%]?[\\\\/]{1,4}(?:system32|syswow64))?)[}%]?)(?:[\\\\/]{1,4}(?:\\*(?:\\.\\*)?)?)?[\"'\\\\]{1,4}|(?:(?:(?:(?:[\\\\/]{1,4}[?.][\\\\/]{1,4})?[a-z]:|(?:/mnt)?/[a-z](?=/)|[$%]\\{?(?:env:)?(?:system|home)drive[}%]?)(?:[\\\\/]{1,4}(?:windows(?:[\\\\/]{1,4}(?:system32|syswow64))?|(?:users|documents and settings)(?:[\\\\/]{1,4}[^\\\\/\\s\"',;|&()<>]{1,64})?|program files(?: \\(x86\\))?|progra~\\d|programdata))?|[\\\\/]{1,4}(?:windows(?:[\\\\/]{1,4}(?:system32|syswow64))?|users(?:[\\\\/]{1,4}[^\\\\/\\s\"',;|&()<>]{1,64})?|program files(?: \\(x86\\))?|programdata)|(?:/mnt)?/[c-e]|~|[$%]\\{?(?:env:)?homedrive[}%]?[$%]\\{?(?:env:)?homepath[}%]?|[$%]\\{?(?:env:)?(?:home(?:path)?|userprofile|(?<=[%:])public|allusersprofile|programdata|programw6432|programfiles(?:\\(x86\\))?|(?:systemroot|windir)(?:[}%]?[\\\\/]{1,4}(?:system32|syswow64))?)[}%]?)(?:[\\\\/]{1,4}(?:\\*(?:\\.\\*)?)?)?|(?:/{1,2}|\\\\\\\\(?!\\r?\\n)|\\\\(?!\\r?\\n|[;)]))(?:\\*(?:\\.\\*)?)?)[\"']{0,3})(?=[\\s,;|&)<>`]|\\}(?![\\\\/\\w])|$)",
+      "why": "Recursively deletes a Windows drive, system folder or user folder.",
+      "examples": {
+        "hit": [
+          "Remove-Item C:\\Users\\bob -Recurse -Force",
+          "Remove-Item -Recurse -Force -Path \"C:\\Users\\bob\"",
+          "Remove-Item -LiteralPath 'D:\\' -rec", "ri -r -fo ~", "rm -Recurse:$true $env:USERPROFILE",
+          "rm -r C:\\Users\\bob", "rm -rf C:/Users", "rm -rf /c/Users/bob",
+          "rm -rf \"C:\\\\Users\\\\bob\"", "del C:\\ -Recurse", "erase -Recurse C:\\Windows\\*",
+          "Remove-Item -Path .\\build, C:\\ProgramData -Recurse",
+          "Remove-Item \"C:\\Program Files\" -Recurse",
+          "Remove-Item \"C:\\Program Files (x86)\" -Recurse -Force", "rm -r \"C:\\Users\\Bob Smith\"",
+          "rm -r \"$HOME\"", "rm -r $HOME\\*", "rm -r $env:SystemRoot",
+          "rm -r \"${env:ProgramFiles(x86)}\"", "rm -r \\\\?\\C:\\",
+          "Remove-Item `\n  -Recurse `\n  -Path C:\\Users\\bob",
+          "if ($x) { Remove-Item -Recurse C:\\Users }",
+          "powershell -Command \"Remove-Item -Recurse -Force C:\\Users\\bob\"",
+          "rd /s /q C:\\Users\\bob", "rmdir /S /Q \"C:\\Program Files\"", "rd/s/q D:\\",
+          "rd /s /q %USERPROFILE%", "del /f /s /q C:\\*.*", "cmd /c rd /s /q C:\\Windows",
+          "cmd //c \"rd //s //q C:\\\\Users\\\\x\"",
+          "Remove-Item -Recurse -Force \\",
+          "Remove-Item \\ -Recurse -Force",
+          "Remove-Item / -Recurse -Force",
+          "rm -rf \\",
+          "rm -r '\\'",
+          "Remove-Item -Recurse \"\\\"",
+          "Remove-Item '/' -Recurse",
+          "Remove-Item \\* -Recurse",
+          "rd /s /q \\",
+          "rd /s /q \"\\\"",
+          "cmd /c rd /s /q \\",
+          "cmd /c \"rd /s /q \\\"",
+          "rm -r $env:HOMEPATH",
+          "rm -r \"$env:HOMEDRIVE$env:HOMEPATH\"",
+          "rd /s /q %HOMEDRIVE%%HOMEPATH%",
+          "Remove-Item -Recurse -Force \\ ; x",
+          "rm -rf \\\\; x"
+        ],
+        "miss": [
+          "Remove-Item -Recurse -Force .\\build",
+          "Remove-Item -Recurse C:\\Users\\bob\\proj\\node_modules", "rm -r $HOME\\proj\\build",
+          "rm -r $env:TEMP\\x", "rm -r \"$env:USERPROFILE\\.cache\\x\"",
+          "rm -r \"C:\\Users\\Bob Smith\\proj\\build\"",
+          "rm -r C:\\Users\\bob\\AppData\\Local\\Temp\\x",
+          "Remove-Item -Recurse (Join-Path $HOME 'proj\\build')",
+          "Remove-Item C:\\Users\\bob\\notes.txt", "Remove-Item C:\\Users\\bob -Force",
+          "Remove-Item C:\\Users\\bob -Recurse:$false", "Get-ChildItem -Recurse C:\\Users",
+          "rm -r build; cd C:\\", "rm -r .\\build\\\ncd ~", "rm -r build # not C:\\Users",
+          "rd /s /q build", "rm -rf $PUBLIC/*", "rd C:\\Users\\bob", "del /q C:\\Users\\bob\\*",
+          "cmd //c \"rd //s //q build\"", "docker run --rm -r x ~", "rm -r .\\build \\\n", "rm -rf build \\\ndist", "rm -rf \\\nbuild", "rm -rf \\\r\nbuild", "rm -r $env:HOMEPATH\\proj\\build", "rm -r My\\ Folder", "rm -r \\build", "rm -r '/build'",
+          "find . -name x -execdir rm -rf node_modules \\;",
+          "find . -name x -exec rm -rf \"$T\" \\;",
+          "find . \\( -name a -exec rm -r b \\) -print"
+        ]
+      }
+    },
+    {
+      "id": "win-disk",
+      "pattern": "(?i)(?<![\\w.$-])(?:(?:format-volume|clear-disk|initialize-disk|remove-partition|diskpart(?:\\.exe)?)(?![\\w-]|\\.\\w)|format(?:\\.com)?(?:\\\\?[\"'])?(?:\\s{1,8}(?:-a[a-z]{0,11}|[\"']?//?[^\\s;|&,]{1,32}(?=[\\s,]),?)){0,8}(?:\\s{1,8}|(?<=,))[\"']?[a-z]:(?![\\w\\\\/:]))",
+      "why": "Formats, clears or repartitions a Windows disk or volume.",
+      "check": "Which disk or volume is it (`Get-Disk`, `Get-Partition`, `Get-Volume`)? Is it really unused?",
+      "examples": {
+        "hit": [
+          "Format-Volume -DriveLetter D", "Get-Disk 2 | Clear-Disk -RemoveData",
+          "Initialize-Disk -Number 2", "Remove-Partition -DiskNumber 2 -PartitionNumber 1",
+          "diskpart", "diskpart.exe /s wipe.txt", "format D:", "format /q /fs:ntfs E:",
+          "format.com d: /q", "cmd //c \"format D: //q\"", "& 'C:\\Windows\\System32\\format.com' D:", "& \"format.com\" /q D:", "format '/q' 'D:'", "Start-Process format.com -ArgumentList '/q','D:'", "Start-Process format.com -ArgumentList 'D:'", "& \"C:\\Windows\\System32\\diskpart.exe\" /s wipe.txt"
+        ],
+        "miss": [
+          "Get-Volume", "Get-Disk", "Get-Partition", "Get-Process | Format-Table",
+          "Format-List -Property x", "git format-patch -1", "tool --format x:", "date format h:mm",
+          "cat diskpart.txt",
+          "rg 'format' D:\\src"
+        ]
+      }
+    },
+    {
+      "id": "win-power",
+      "pattern": "(?im)(?:(?<![\\w.$-])(?:restart|stop)-computer(?![\\w-]|\\.\\w)|(?:(?:(?:(?:^|[;|&({`])[ \\t]{0,32}(?:\\.[ \\t]{1,8})?|(?<![\\w.$/\\\\-])(?:sudo(?:[ \\t]{1,8}-[^\\s\"']{1,64}(?:[ \\t]{1,8}[^\\s\"'-][^\\s\"']{0,64})??){0,8}?|(?:ssh|psexec(?:64)?)(?:\\.exe)?(?:[ \\t]{1,8}-[^\\s\"']{1,64}(?:[ \\t]{1,8}[^\\s\"'-][^\\s\"']{0,64})??){0,8}?[ \\t]{1,8}[^\\s\"'-][^\\s\"']{0,128}|cmd(?:\\.exe)?(?:[ \\t]{1,8}//?[a-z](?::\\w{1,3})?){0,4}[ \\t]{1,8}//?[ck]|(?:start-process|saps|start|powershell|pwsh)(?:\\.exe)?(?:[ \\t]{1,8}-[^\\s\"']{1,64}(?:[ \\t]{1,8}[^\\s\"'-][^\\s\"']{0,64})??){0,8}?|start(?:[ \\t]{1,8}\"[^\"\\r\\n]{0,64}\")?(?:[ \\t]{1,8}//?(?:(?:d|node|affinity)[ \\t]{1,8}[^\\s\"'/][^\\s\"']{0,64}|[a-z]{1,11})){1,4}?|call|exec|nohup|time|then|do|else)[ \\t]{1,8})|[\"'][ \\t]{0,8})(?:(?:[^\\s;|&\"'(){}=`]|\\$\\{[\\w:()]{1,40}\\}){1,200}[\\\\/])?shutdown(?:\\.exe)?(?![\"'\\w.\\\\])|(?:(?:^|[;|&({`])[ \\t]{0,32}(?:\\.[ \\t]{1,8})?|(?<![\\w.$/\\\\-])(?:sudo(?:[ \\t]{1,8}-[^\\s\"']{1,64}(?:[ \\t]{1,8}[^\\s\"'-][^\\s\"']{0,64})??){0,8}?|(?:ssh|psexec(?:64)?)(?:\\.exe)?(?:[ \\t]{1,8}-[^\\s\"']{1,64}(?:[ \\t]{1,8}[^\\s\"'-][^\\s\"']{0,64})??){0,8}?[ \\t]{1,8}[^\\s\"'-][^\\s\"']{0,128}|cmd(?:\\.exe)?(?:[ \\t]{1,8}//?[a-z](?::\\w{1,3})?){0,4}[ \\t]{1,8}//?[ck]|(?:start-process|saps|start|powershell|pwsh)(?:\\.exe)?(?:[ \\t]{1,8}-[^\\s\"']{1,64}(?:[ \\t]{1,8}[^\\s\"'-][^\\s\"']{0,64})??){0,8}?|start(?:[ \\t]{1,8}\"[^\"\\r\\n]{0,64}\")?(?:[ \\t]{1,8}//?(?:(?:d|node|affinity)[ \\t]{1,8}[^\\s\"'/][^\\s\"']{0,64}|[a-z]{1,11})){1,4}?|call|exec|nohup|time|then|do|else)[ \\t]{1,8})[\"']?(?:\\\\?\"(?:[^\"\\r\\n]{1,200}[\\\\/])?shutdown(?:\\.exe)?\\\\?\"|'(?:[^'\\r\\n]{1,200}[\\\\/])?shutdown(?:\\.exe)?'))(?:(?://?[a-z]){0,4}[ \\t]{1,32}(?:[`^\\\\]\\r?\\n[ \\t]{0,32})?(?:(?:[^\\s;|&\"']{1,64}(?:\"[^\"\\r\\n]{0,128}\"|'[^'\\r\\n]{0,128}')?|\"[^\"\\r\\n]{0,128}\"|'[^'\\r\\n]{0,128}')[ \\t]{1,32}(?:[`^\\\\]\\r?\\n[ \\t]{0,32})?){0,16}?(?:@\\()?(?:[\"']?[^\\s\"',;|&]{1,32}[\"']?,[ \\t]{0,4}){0,8}?(?:[\"'](?://?[a-z][ \\t]{1,8}(?:\\d{1,8}[ \\t]{1,8})?){0,4})?)?(?:(?://?[a-z]){0,4}//?|-)(?:[rsphgo]|sg)(?![\\w-]))",
+      "why": "Restarts, powers off or hibernates a Windows host.",
+      "check": "Which host? What runs there, and who expects it to be up?",
+      "examples": {
+        "hit": [
+          "Restart-Computer -Force", "restart-computer -ComputerName db1", "Stop-Computer",
+          "shutdown /r /t 0", "shutdown /s", "shutdown /p", "shutdown /h", "shutdown /g",
+          "shutdown -r -t 0", "shutdown -s", "shutdown.exe /t 0 /r", "shutdown /r /o",
+          "shutdown /m \\\\db1 /c \"update now\" /r", "shutdown //r //t 0",
+          "cmd /c \"shutdown /s /t 60\"",
+          "& \"C:\\Windows\\System32\\shutdown.exe\" /r /t 0",
+          "& 'shutdown.exe' /s",
+          "C:\\Windows\\System32\\shutdown.exe /r",
+          "/c/Windows/System32/shutdown.exe //s",
+          "\"C:\\Windows\\System32\\shutdown.exe\" /r",
+          "powershell -Command \"& 'shutdown.exe' /s\"",
+          "shutdown '/r'",
+          "shutdown '/t' 0 '/r'",
+          "Start-Process shutdown.exe '/r'",
+          "Start-Process shutdown.exe -ArgumentList '/r'",
+          "Start-Process -FilePath \"C:\\Windows\\System32\\shutdown.exe\" -ArgumentList '/t', '0', '/r'",
+          "Start-Process shutdown -ArgumentList '/t 0 /r' -Verb RunAs",
+          "sudo shutdown -s",
+          "ssh -p 22 admin@db1 shutdown /r",
+          "ssh db1 'shutdown /s'",
+          "cmd /c shutdown /s",
+          "powershell -Command shutdown /r",
+          "& ${env:SystemRoot}\\System32\\shutdown.exe /r",
+          "cd C:\\x; shutdown /s",
+          "if ($x) { shutdown /s }",
+          "echo x\nshutdown /r",
+          "start /b shutdown /s",
+          "cmd /c start /min shutdown /s",
+          "start /wait shutdown /s",
+          "start \"\" /b shutdown /s"
+        ],
+        "miss": [
+          "Restart-Service spooler", "Stop-Service spooler", "Stop-Process -Name x", "shutdown /a",
+          "shutdown -a", "shutdown /l", "shutdown /?", "cat shutdown.log",
+          "git commit -m \"shutdown fixes\" -s", "Get-Content shutdown.md", "pytest -k shutdown -s", "pytest -k 'shutdown' -s", "pytest -k \"shutdown or restart\" -s", "git log --grep=shutdown -p", "git log --grep='shutdown' -p", "rg shutdown -g '*.ts'", "rg 'reboot|shutdown' -g '*.ts'", "kubectl logs shutdown -p", "findstr \"shutdown\" /s *.txt", "& 'shutdown.exe' /a", "Start-Process shutdown.exe -ArgumentList '/a'", "wsl --shutdown",
+          "start /b rg shutdown -g '*.ts'"
+        ]
+      }
     }
   ]
 }

@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 import { compileHandler } from "../src/config.ts";
-import { checkedText, commandRegex, compileRule, evaluate, parseAcks, selftest, stripHeredocs, toRegExp } from "../src/core.ts";
+import { checkedText, commandRegex, compileRule, evaluate, matches, parseAcks, selftest, stripHeredocs, toRegExp } from "../src/core.ts";
 import type { Assess } from "../src/types.ts";
 import * as core from "../src/core.ts";
 import { RULES, config, context, rules, tmp } from "./lib/helper.ts";
@@ -1237,4 +1237,110 @@ console.log(JSON.stringify({ action: d.action, ms: performance.now() - t }));
     expect(r.action).toBe("deny");
     expect(r.ms!).toBeLessThan(1000);
   });
+});
+
+// k42: Claude Code's PowerShell tool is checked like Bash, with two differences: no heredoc
+// is data, and `commands` entries also find the forms PowerShell runs a program by.
+describe("PowerShell (k42)", () => {
+  const rule = compileRule({ id: "publish", commands: ["git push", "npm publish"], why: "Leaves this machine." }, "test");
+
+  test.each([
+    "git push",
+    "Git Push",
+    "GIT PUSH origin main",
+    "git.exe push",
+    "GIT.EXE PUSH",
+    "git.cmd push",
+    "git.bat push",
+    "git.ps1 push",
+    "npm.cmd publish",
+    "git.exe -C repo push",
+    '& "C:\\Program Files\\Git\\cmd\\git.exe" push',
+    "& 'git' push",
+    '& "git.exe" push',
+  ])("commands find %j", (text) => {
+    expect(matches(rule, text, "PowerShell")).toBe(true);
+  });
+
+  test.each(["git pushd", "Git Pushd", "digit push", "legit.exe push", "git.txt push", "git.exe.bak push", "git.exe pushd"])(
+    "commands leave %j alone",
+    (text) => {
+      expect(matches(rule, text, "PowerShell")).toBe(false);
+    },
+  );
+
+  test.each(["Git Push", "git.exe push", "npm.cmd publish", "& 'git' push"])("Bash is unchanged: %j is no hit", (text) => {
+    expect(matches(rule, text)).toBe(false);
+    expect(matches(rule, text, "Bash")).toBe(false);
+  });
+
+  test("`pattern` and `unless` keep their case", () => {
+    const pattern = compileRule({ id: "r", pattern: "\\breboot\\b", why: "x" }, "test");
+    expect(matches(pattern, "reboot", "PowerShell")).toBe(true);
+    expect(matches(pattern, "REBOOT", "PowerShell")).toBe(false);
+    const unless = compileRule({ id: "p", commands: ["git push"], unless: "--dry-run", why: "x" }, "test");
+    expect(matches(unless, "Git Push --dry-run", "PowerShell")).toBe(false);
+    expect(matches(unless, "Git Push --DRY-RUN", "PowerShell")).toBe(true);
+  });
+
+  const BODY = "zfs destroy rpool/x";
+  const heredoc = `cat > notes.md <<'EOF'\n${BODY}\nEOF`;
+
+  test("checkedText removes the ack lines only, no heredoc body", () => {
+    expect(checkedText(heredoc, "PowerShell")).toBe(heredoc);
+    expect(checkedText(`# ack:zfs-destroy the user said so\r\n${heredoc}`, "PowerShell")).toBe(heredoc);
+    expect(checkedText(heredoc, "Bash")).not.toContain(BODY);
+  });
+
+  test("a safe heredoc of Bash is checked whole, a here-string is checked", async () => {
+    const run = (command: string, tool?: "Bash" | "PowerShell") =>
+      evaluate(command, config(), { ...context(), ...(tool ? { tool } : {}) }, async () => ({ decision: "ack", reason: "" }));
+    expect((await run(heredoc, "Bash")).action).toBe("allow");
+    expect((await run(heredoc)).action).toBe("allow");
+    expect((await run(heredoc, "PowerShell")).hits.map((r) => r.id)).toEqual(["zfs-destroy"]);
+    const hereString = `$s = @'\n${BODY}\n'@\nSet-Content notes.md $s`;
+    expect((await run(hereString, "PowerShell")).action).toBe("deny");
+  });
+
+  test("evaluate reads the tool from the context for `commands`", async () => {
+    const cfg = config([{ id: "publish", commands: ["git push"], why: "Leaves this machine." }]);
+    const run = (tool: "Bash" | "PowerShell") =>
+      evaluate("Git.exe Push", cfg, { ...context(), tool }, async () => ({ decision: "ack", reason: "" }));
+    expect((await run("PowerShell")).action).toBe("deny");
+    expect((await run("Bash")).action).toBe("allow");
+  });
+
+  test("too long to check: no heredoc advice, the file tools are named", async () => {
+    // a heredoc Bash would drop: under PowerShell its body counts
+    const command = `cat > f <<'EOF'\n${"x".repeat(40_000)}\nEOF`;
+    const d = await evaluate(command, config(), { ...context(), tool: "PowerShell" }, async () => ({ decision: "ack", reason: "" }));
+    expect(d.action).toBe("deny");
+    expect(d.hits).toEqual([]);
+    expect(d.reason).toContain("too long to check");
+    expect(d.reason).toContain(`${command.length} characters`);
+    expect(d.reason).toContain("an acknowledgement does not lift this stop");
+    expect(d.reason).not.toContain("<<");
+    expect(d.reason).not.toMatch(/heredoc/i);
+    expect(d.reason).toMatch(/\bfile[- ](writing )?tools?\b|\b(Write|Edit) tool\b/);
+  });
+});
+
+// k43: the win-* starter rules are for both shell tools; `selftest` checks their examples as Bash only.
+describe("the win-* starter rules under the PowerShell tool (k43)", () => {
+  const raw = JSON.parse(readFileSync(join(import.meta.dir, "..", "examples", "thinktwice.json"), "utf8")) as {
+    rules: { id: string; examples: { hit: string[] } }[];
+  };
+  const win = raw.rules.filter((r) => r.id.startsWith("win-"));
+
+  test("there are three of them", () => {
+    expect(win.map((r) => r.id)).toEqual(["win-delete", "win-disk", "win-power"]);
+  });
+
+  for (const r of win) {
+    test(`every hit example of ${r.id} is a hit`, () => {
+      const rule = compileRule(r, "starter");
+      expect(r.examples.hit.length).toBeGreaterThan(0);
+      expect(r.examples.hit.filter((text) => !matches(rule, checkedText(text, "PowerShell"), "PowerShell"))).toEqual([]);
+    });
+  }
 });

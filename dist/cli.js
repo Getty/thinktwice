@@ -37,11 +37,14 @@ var GAP = "(?:\\s+-\\S+(?:\\s+[^\\s-]\\S*)??)*?\\s+";
 
 class RuleError extends Error {
 }
-function commandRegex(phrase) {
+var POWERSHELL_NAME_END = `(?:\\.(?:exe|cmd|bat|ps1))?["']?`;
+function commandRegex(phrase, tool = "Bash") {
   const words = phrase.split(/\s+/).filter(Boolean);
   if (words.length === 0)
     throw new RuleError("empty entry in 'commands'");
   const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (tool === "PowerShell")
+    escaped[0] += POWERSHELL_NAME_END;
   return "(?<![\\w.-])" + escaped.join(GAP) + "(?![\\w.-])";
 }
 function toRegExp(source) {
@@ -92,11 +95,14 @@ function compileRule(raw, source) {
   if (action !== undefined && (typeof action !== "string" || !ID_RE.test(action))) {
     throw new RuleError(`rule '${id}': unusable action ${JSON.stringify(action)}`);
   }
-  const rule = { id, why: r.why, source, matchers: [] };
+  const rule = { id, why: r.why, source, matchers: [], powershellMatchers: [] };
   try {
     rule.matchers = commands.map((c) => new RegExp(commandRegex(c)));
+    rule.powershellMatchers = commands.map((c) => new RegExp(commandRegex(c, "PowerShell"), "i"));
     if (r.pattern) {
-      rule.matchers.push(toRegExp(r.pattern));
+      const pattern = toRegExp(r.pattern);
+      rule.matchers.push(pattern);
+      rule.powershellMatchers.push(pattern);
       rule.pattern = r.pattern;
     }
     if (r.unless) {
@@ -117,8 +123,8 @@ function compileRule(raw, source) {
     rule.unknown = unknown;
   return rule;
 }
-function matches(rule, text) {
-  if (!rule.matchers.some((rx) => rx.test(text)))
+function matches(rule, text, tool = "Bash") {
+  if (!(tool === "PowerShell" ? rule.powershellMatchers : rule.matchers).some((rx) => rx.test(text)))
     return false;
   return !(rule.unless && rule.unless.test(text));
 }
@@ -167,8 +173,9 @@ function stripHeredocs(command) {
   return out.join(`
 `);
 }
-function checkedText(command) {
-  return stripHeredocs(stripAcks(command));
+function checkedText(command, tool = "Bash") {
+  const text = stripAcks(command);
+  return tool === "PowerShell" ? text : stripHeredocs(text);
 }
 var ACK_INSTEAD = "An acknowledgement is required instead.";
 function indent(text) {
@@ -196,27 +203,31 @@ function describe(group, rules, out, asksAck = false) {
   }
 }
 var MAX_CHECKED = 32 * 1024;
-function tooLong(length) {
-  return `thinktwice: this command was stopped. It is too long to check: ${length} characters, ` + `the limit is ${MAX_CHECKED} (32 KiB). It was not checked against any rule, and an acknowledgement does not lift this stop.
+function tooLong(length, tool) {
+  const how = tool === "PowerShell" ? `Write long content to a file first, with your file writing tool, not with a command.
 
-` + `Write long content to a file first, in a command of its own; the body of a quoted heredoc is not checked:
+` : `Write long content to a file first, in a command of its own; the body of a quoted heredoc is not checked:
 
 ` + `    cat > FILE <<'EOF'
     ...
     EOF
 
-` + "Then run a shorter command that uses the file, or split the command into shorter ones.";
+`;
+  return `thinktwice: this command was stopped. It is too long to check: ${length} characters, ` + `the limit is ${MAX_CHECKED} (32 KiB). It was not checked against any rule, and an acknowledgement does not lift this stop.
+
+` + how + "Then run a shorter command that uses the file, or split the command into shorter ones.";
 }
 async function evaluate(command, config, context, assess) {
   const acks = parseAcks(command);
-  const text = checkedText(command);
+  const tool = context.tool ?? "Bash";
+  const text = checkedText(command, tool);
   const d = { action: "allow", hits: [], acked: [], verdicts: {}, reason: "", blocked: false };
   if (config.rules.length > 0 && text.length > MAX_CHECKED) {
     d.action = "deny";
-    d.reason = tooLong(text.length);
+    d.reason = tooLong(text.length, tool);
     return d;
   }
-  d.hits = config.rules.filter((r) => matches(r, text));
+  d.hits = config.rules.filter((r) => matches(r, text, tool));
   if (d.hits.length === 0)
     return d;
   const groups = [];
@@ -1031,6 +1042,7 @@ function buildPayload(rules, command, acks, ctx) {
   const ids = rules.map((r) => r.id);
   return {
     thinktwice: 1,
+    tool: ctx.tool ?? "Bash",
     command,
     rules: rules.map((r) => ({ id: r.id, why: r.why, ...r.check ? { check: r.check } : {} })),
     acks: Object.fromEntries(Object.entries(acks).filter(([id]) => ids.includes(id))),
@@ -1174,7 +1186,7 @@ async function callMcp(handler, payload, ctx) {
 }
 function cacheFile(name, handler, rules, text, ctx) {
   const { cache: _, ...settings } = handler;
-  const key = JSON.stringify([ctx.sessionId ?? "", name, settings, rules.map((r) => r.id).sort(), text]);
+  const key = JSON.stringify([ctx.sessionId ?? "", ctx.tool ?? "Bash", name, settings, rules.map((r) => r.id).sort(), text]);
   return join3(stateDir(ctx), "cache", createHash("sha256").update(key).digest("hex") + ".json");
 }
 function cacheGet(path, ttl) {
@@ -1230,13 +1242,15 @@ var assess = async (name, handler, rules, command, text, acks, ctx) => {
 // src/cli.ts
 var USAGE = `thinktwice: a pause before risky shell commands
 
-  thinktwice check [--assess] '<command>'   the decision for one command
-  thinktwice rules                          the active rules and where they come from
-  thinktwice selftest                       check every rule against its examples
-  thinktwice init [--user]                  write a starter thinktwice.json
-  thinktwice log [-n N]                     the last refusals and acknowledgements
+  thinktwice check [--assess] [--powershell] '<command>'
+                             the decision for one command
+  thinktwice rules           the active rules and where they come from
+  thinktwice selftest        check every rule against its examples
+  thinktwice init [--user]   write a starter thinktwice.json
+  thinktwice log [-n N]      the last refusals and acknowledgements
 
-\`check\` leaves handlers alone unless --assess is given.`;
+\`check\` leaves handlers alone unless --assess is given. With --powershell the
+command is checked as one of the PowerShell tool, otherwise as one of Bash.`;
 
 class Exit extends Error {
   code;
@@ -1275,10 +1289,11 @@ var dry = async () => ({
 });
 async function check(args, io) {
   const live = args.includes("--assess");
-  const rest = args.filter((a) => a !== "--assess");
+  const powershell = args.includes("--powershell");
+  const rest = args.filter((a) => a !== "--assess" && a !== "--powershell");
   if (rest.length !== 1)
-    throw new Exit(2, "usage: thinktwice check [--assess] '<command>'");
-  const ctx = context(io);
+    throw new Exit(2, "usage: thinktwice check [--assess] [--powershell] '<command>'");
+  const ctx = { ...context(io), tool: powershell ? "PowerShell" : "Bash" };
   const config = load(ctx);
   for (const line of brokenLines(config))
     io.err(line);

@@ -46,6 +46,7 @@ describe("payload", () => {
     const p = buildPayload(rules([RULES[0], RULES[1]]), "zfs destroy x && reboot", { reboot: "approved", other: "not matched" }, ctx);
     expect(p).toEqual({
       thinktwice: 1,
+      tool: "Bash",
       command: "zfs destroy x && reboot",
       rules: [
         { id: "zfs-destroy", why: "Deletes data for good." },
@@ -584,5 +585,30 @@ describe("a handler in evaluate", () => {
     expect(d.reason).toContain("⛔ [rm-rf-root] blocked");
     expect(d.reason).toContain("⚠ [reboot]");
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe("the tool (k42)", () => {
+  test("the payload names the tool, Bash when the context names none", () => {
+    expect(buildPayload(hit, "reboot", {}, context())).toMatchObject({ tool: "Bash" });
+    expect(buildPayload(hit, "reboot", {}, { ...context(), tool: "Bash" })).toMatchObject({ tool: "Bash" });
+    expect(buildPayload(hit, "reboot", {}, { ...context(), tool: "PowerShell" })).toMatchObject({ tool: "PowerShell" });
+  });
+
+  test("the handler receives it", async () => {
+    reply = () => Response.json({ decision: "ack", reason: "x" });
+    await ask(http(), { ...context(), tool: "PowerShell" });
+    expect(JSON.parse(seen[0]!.body)).toMatchObject({ tool: "PowerShell", command: "reboot" });
+  });
+
+  test("the verdict cache does not share a verdict between the two tools", async () => {
+    reply = () => Response.json({ decision: "ack", reason: "x" });
+    const ctx = context();
+    const cached = () => http({ cache: 60 });
+    await ask(cached(), ctx);
+    expect((await ask(cached(), { ...ctx, tool: "Bash" })).cached).toBe(true);
+    expect((await ask(cached(), { ...ctx, tool: "PowerShell" })).cached).toBeUndefined();
+    expect((await ask(cached(), { ...ctx, tool: "PowerShell" })).cached).toBe(true);
+    expect(seen).toHaveLength(2);
   });
 });

@@ -1,7 +1,7 @@
 # thinktwice
 
-Claude Code plugin: a `PreToolUse` hook on `Bash` that stops a command when a configured
-rule matches its text. Matching is programmatic (regex, command lists); a model is only
+Claude Code plugin: a `PreToolUse` hook on `Bash` and `PowerShell` that stops a command
+when a configured rule matches its text. Matching is programmatic (regex, command lists); a model is only
 asked, optionally, what the damage could be, through a handler (HTTPS endpoint or MCP tool).
 
 Runs on Getty's Bun runtime: `@getty/agent-bun-runtime` (SDK, bundled into `dist/`) and the

@@ -34,13 +34,18 @@ const ENSURE = { type: "command", command: starter("ensure"), timeout: 600, onFa
 
 const HOOKS = readHooks("hooks.json");
 
-const onBash = (HOOKS.PreToolUse ?? []).filter((m) => m.matcher === "Bash").flatMap((m) => m.hooks);
+const MATCHER = "Bash|PowerShell";
+const onShell = (HOOKS.PreToolUse ?? []).filter((m) => m.matcher === MATCHER).flatMap((m) => m.hooks);
 const onSessionStart = (HOOKS.SessionStart ?? []).flatMap((m) => m.hooks);
 
 describe("hooks/hooks.json", () => {
-  test("PreToolUse on Bash: the blocking guard with run-ready, and ensure that may fail", () => {
+  test("PreToolUse on Bash and PowerShell (k42): one matcher, exactly this", () => {
+    expect((HOOKS.PreToolUse ?? []).map((m) => m.matcher)).toStrictEqual([MATCHER]);
+  });
+
+  test("PreToolUse: the blocking guard with run-ready, and ensure that may fail", () => {
     const byCommand = (a: Hook, b: Hook) => a.command.localeCompare(b.command);
-    expect([...onBash].sort(byCommand)).toStrictEqual([GUARD, ENSURE].sort(byCommand));
+    expect([...onShell].sort(byCommand)).toStrictEqual([GUARD, ENSURE].sort(byCommand));
   });
 
   test("SessionStart: the same ensure, which may fail", () => {
@@ -50,8 +55,8 @@ describe("hooks/hooks.json", () => {
 
 /** The line in the file that starts the hook entry. */
 function guardLine(): string {
-  const found = onBash.filter((h) => h.command.includes("dist/hook.js"));
-  expect(found.length, "hooks on Bash that start dist/hook.js").toBe(1);
+  const found = onShell.filter((h) => h.command.includes("dist/hook.js"));
+  expect(found.length, "hooks on Bash and PowerShell that start dist/hook.js").toBe(1);
   return found[0]!.command;
 }
 
@@ -62,10 +67,10 @@ function ensureLine(): string {
   return found[0]!.command;
 }
 
-/** One hook line under `sh -c`, with `command` as the Bash command of the recorded payload. */
-function runLine(line: string, gettyHome: string, pluginRoot: string = ROOT, command = "rm -rf /") {
+/** One hook line under `sh -c`, with `command` as the command of the recorded payload of `tool`. */
+function runLine(line: string, gettyHome: string, pluginRoot: string = ROOT, command = "rm -rf /", tool: "bash" | "powershell" = "bash") {
   const ctx = context();
-  const recorded = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "pre-tool-use.bash.json"), "utf8")) as Record<string, unknown>;
+  const recorded = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", `pre-tool-use.${tool}.json`), "utf8")) as Record<string, unknown>;
   const payload = JSON.stringify({ ...recorded, cwd: ctx.project, tool_input: { command } });
   const env = lineEnv(ctx, gettyHome, { CLAUDE_PLUGIN_ROOT: pluginRoot, CLAUDE_PROJECT_DIR: ctx.project });
   return spawn(["sh", "-c", line.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)], env, ctx.project, payload);
@@ -111,6 +116,17 @@ describe.skipIf(WIN)("the lines of hooks/hooks.json under sh -c", () => {
     await expectReadyRuntime();
     const r = await runLine(guardLine(), REAL_GETTY_HOME);
     expect([r.code, r.stderr]).toEqual([0, ""]);
+    const out = JSON.parse(r.stdout) as { hookSpecificOutput: Record<string, string> };
+    expect(out.hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(out.hookSpecificOutput.permissionDecisionReason).toContain("[rm-root]");
+  });
+
+  // k42; runs the committed dist/, so green only after a build.
+  test("guard, a PowerShell payload: rm -rf / is denied", async () => {
+    await expectReadyRuntime();
+    const r = await runLine(guardLine(), REAL_GETTY_HOME, ROOT, "rm -rf /", "powershell");
+    expect([r.code, r.stderr]).toEqual([0, ""]);
+    expect(r.stdout, "the guard said nothing: the command passed").not.toBe("");
     const out = JSON.parse(r.stdout) as { hookSpecificOutput: Record<string, string> };
     expect(out.hookSpecificOutput.permissionDecision).toBe("deny");
     expect(out.hookSpecificOutput.permissionDecisionReason).toContain("[rm-root]");

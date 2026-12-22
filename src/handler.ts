@@ -1,4 +1,4 @@
-// The hook handler: PreToolUse on Bash, for Claude Code and Codex.
+// The hook handler: PreToolUse on Bash and PowerShell, for Claude Code and Codex.
 
 import type { HookEffect, HookHandler } from "@getty/agent-bun-runtime";
 import { appendFileSync, mkdirSync } from "node:fs";
@@ -21,6 +21,7 @@ export function log(event: string, ctx: Context, d: Decision, command: string): 
     const entry = {
       ts: new Date().toISOString(),
       event,
+      tool: ctx.tool ?? "Bash",
       rules: d.hits.map((r) => r.id),
       acks: Object.fromEntries(Object.entries(acks).filter(([id]) => d.acked.includes(id))),
       handlers: d.verdicts,
@@ -60,15 +61,17 @@ export const CONTEXT_NOTE =
 /** The handler, with the call to HTTPS and MCP handlers replaceable for tests. */
 export function makeHandler(assess: Assess = callHandler): HookHandler {
   return async ({ invocation, env }): Promise<HookEffect | HookEffect[]> => {
-    if (invocation.event.nativeName !== "PreToolUse" || invocation.tool?.name !== "Bash") {
+    const tool = invocation.tool?.name;
+    if (invocation.event.nativeName !== "PreToolUse" || (tool !== "Bash" && tool !== "PowerShell")) {
       return { kind: "no-decision" };
     }
-    const input = invocation.tool.input as Record<string, unknown> | null;
+    const input = invocation.tool!.input as Record<string, unknown> | null;
     const command = text(input?.command) ?? "";
     const native = invocation.native.input;
     const cwd = invocation.location.hostWorkingDirectory ?? invocation.location.processCwd;
     const start = env.CLAUDE_PROJECT_DIR || cwd;
     const ctx: Context = {
+      tool,
       env,
       home: homeOf(env),
       start,
