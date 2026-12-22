@@ -4,11 +4,11 @@ thinktwice runs on Bun through getty-bun. The plugin's starter installs the pinn
 `<GETTY_HOME>/runtimes/bun/` (`GETTY_HOME` defaults to `~/.getty`); `hooks/hooks.json` calls
 it in two ways:
 
-- `ensure`, at session start and next to the check on every Bash command: installs a missing
-  Bun. When it fails, the command still runs.
-- `run-ready dist/hook.js`, on every Bash command: the check. It never installs. While Bun is
+- `ensure`, at session start and next to the check on every shell command (Bash or PowerShell
+  tool): installs a missing Bun. When it fails, the command still runs.
+- `run-ready dist/hook.js`, on every shell command: the check. It never installs. While Bun is
   missing it exits 0 and the command runs **unchecked**; that is also so for the first
-  Bash command when no session start installed Bun before it.
+  shell command when no session start installed Bun before it.
 
 `hooks/codex-hooks.json` does the same for Codex, with other outcomes: 6.
 
@@ -22,7 +22,7 @@ live: `<plugin root>/README.md`, "When the hook itself fails"). Before 2.1.295 s
 runs unchecked (documented); tell the user, and do not use that window for a command a rule
 would stop.
 
-**While the check fails, every Bash command of yours is blocked**, the `status` and `ensure`
+**While the check fails, every shell command of yours is blocked**, the `status` and `ensure`
 lines below included. Then give the user the line to run in a terminal of their own, and wait
 for what it printed. The other way out is also the user's: switch the plugin off with
 `/plugin`, after which nothing is checked. Do neither for them, and do not reach the same
@@ -32,15 +32,16 @@ effect through another tool.
 
 - `agent-bun-runtime: HANDLER_FAILED: <file>: …` with `THINKTWICE_ON_FAILURE=closed`:
   the configuration is broken (bad JSON, a bad regex, a rule without `why` or `id`, a
-  handler without `url` or `tool`). The hook exits 2 and every Bash command is refused
+  handler without `url` or `tool`). The hook exits 2 and every shell command is refused
   until the file is fixed. That fix is the user's: tell them the file and the cause, and do
   not change thinktwice's configuration files unless they ask you to (SKILL.md, "The hook
   itself fails"). The user checks the fix in their own terminal with
   `<plugin root>/bin/thinktwice rules` and `selftest` (both exit 1 and name the file while
   it is broken). Without
   `closed` a broken file does not fail the hook: it is skipped, the other files apply,
-  and the user gets a notice naming it on every Bash command; the agent sees it only at
-  the end of a refusal (SKILL.md, "The hook itself fails"). On Claude Code 2.1.339 in
+  and the user gets a notice naming it on every shell command; the agent sees it at the end
+  of a refusal or as added context next to a command's result
+  (SKILL.md, "The hook itself fails"). On Claude Code 2.1.339 in
   `-p` with `stream-json`, Linux x64, the notice was an event `type: "system"`,
   `subtype: "informational"`, each line of `content` prefixed with
   `PreToolUse:Bash says: `; not yet seen in an interactive session.
@@ -51,7 +52,7 @@ effect through another tool.
   it is a defect of the installed release.
 - `getty-bun: … run-ready skipped dist/hook.js`: Bun is not installed yet, the command ran
   unchecked. Go on with 2.
-- `getty-bun: unsupported target …`: thinktwice cannot run on this system, and every Bash
+- `getty-bun: unsupported target …`: thinktwice cannot run on this system, and every shell
   command is blocked. Only switching the plugin off helps; the user does that.
 - `getty-bun: …` otherwise: the starter, before thinktwice ran. Go on with 2.
 - No line, and no command is ever stopped: go to 5.
@@ -73,7 +74,7 @@ Report the JSON as printed (`pin`, `target`, `slot`, `state`), and claim nothing
 |---|---|
 | `ready` | Bun is there; the failure is in the hook entry (1) or in 4. |
 | `missing` | Run the same starter with `ensure` (3). |
-| `mismatch` | A damaged Bun: every Bash command is blocked. Report the `slot` path. Do not delete it: removing a slot needs every plugin using it idle and the user's decision; the user deletes it and runs `ensure`, which installs it again. |
+| `mismatch` | A damaged Bun: every shell command is blocked. Report the `slot` path. Do not delete it: removing a slot needs every plugin using it idle and the user's decision; the user deletes it and runs `ensure`, which installs it again. |
 | `undeclared` | The plugin does not run on this platform; nothing to repair. |
 
 Exit 1 instead of JSON: the starter cannot tell (an unsupported target, such as musl or
@@ -115,8 +116,11 @@ verbatim:
 - `thinktwice rules`: without a configuration file thinktwice does nothing by design
   (`thinktwice init` writes one). A command you expect to be stopped: test it with
   `selftest` and `examples`.
-- `/plugin`: thinktwice installed and enabled. `/hooks`: its `PreToolUse` hook on `Bash`
-  listed. `Only hooks from managed settings run here` there means the organization set
+- The command went through a tool thinktwice does not check: Claude Code's `Monitor` runs a
+  shell command too, unchecked.
+- `/plugin`: thinktwice installed and enabled. `/hooks`: its `PreToolUse` hook on
+  `Bash|PowerShell` listed (0.11.2 and earlier: `Bash` only, PowerShell runs unchecked).
+  `Only hooks from managed settings run here` there means the organization set
   `allowManagedHooksOnly`; `disableAllHooks` turns every hook off. Report what you see;
   change no setting and accept no trust prompt for the user.
 

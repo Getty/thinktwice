@@ -9,8 +9,8 @@ rebuild as a plugin on getty-bun, with handlers added.
 - `src/` complete: rules (`pattern`, `commands`, `unless`, `action`), actions `ack`,
   `block`, `ask`, handler; handlers `http` and `mcp` with `onError`, `mayAllow`,
   `reasonPath`, `decisionPath`, `body`/`arguments` templates, verdict cache; CLI.
-- `bun run typecheck` clean; `bun test ./test/`: 981 pass, 16 skip (the Windows branches)
-  on Linux x64, Bun 1.4.5 (2026-12-10):
+- `bun run typecheck` clean; `bun test ./test/`: 1116 pass, 16 skip (the Windows branches)
+  on Linux x64, Bun 1.4.5 (2026-12-22):
   - `core`, `config`: rules, acks, heredocs, config files; `evaluate()` with one call per
     handler for all its rules.
   - `handlers`: payload, `render`, `interpret`; HTTP handler against `Bun.serve` (JSON,
@@ -49,8 +49,8 @@ rebuild as a plugin on getty-bun, with handlers added.
   0.3.4 / `v0.3.4` (0.3.3 before, k37).
 - Starters: rendered from agent-bun-runtime at that tag, v0.3.4 (pin 1.4.5, no platforms
   line).
-- Hook lines, all through the `.cmd` polyglot, timeout 600 (k39, 2026-12-22): on Bash
-  `run-ready dist/hook.js` with `onFailure: "block"`, beside it `ensure`; on SessionStart
+- Hook lines, all through the `.cmd` polyglot, timeout 600 (k39, 2026-12-22): on Bash and
+  PowerShell `run-ready dist/hook.js` with `onFailure: "block"`, beside it `ensure`; on SessionStart
   `ensure` (both `"continue"`). Not `run` with `"block"`: a failed download would then block
   every Bash command. The handler timeout is capped at 100 s.
 - Handlers and MCP server names may come from the project (`.claude/thinktwice.json`,
@@ -74,6 +74,14 @@ rebuild as a plugin on getty-bun, with handlers added.
   `//` or with `..` is checked whole (k38); `commands` end at `.` too (k31); `rules` names
   each rule's file, the log says `blocked` (k26); a missing ack names the `ask` beside it
   (k29); more starter commands (k27, the main agent's selection); version 0.11.1.
+
+- 2026-12-22 (hub brief thinktwice-windows): Claude Code's `PowerShell` tool is checked like
+  `Bash` (k42, matcher `Bash|PowerShell`); there `commands` ignore case and find
+  `git.exe push`, and there is no heredoc exception. In the Bash tool `commands` stay exact
+  (the main agent's choice; k47 has the gap this leaves in Git Bash on Windows). Three
+  starter rules win-delete, win-disk, win-power (k43; checked as text only, never run live).
+  Both tools ran in headless sessions on a Windows 11 test machine, with marker commands and
+  rules of their own; the suite and the hook lines passed there on the final tree (k44).
 
 ## Open
 

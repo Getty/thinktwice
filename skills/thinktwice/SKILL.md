@@ -1,17 +1,19 @@
 ---
 name: thinktwice
-description: "Use when a Bash command was stopped by thinktwice ('thinktwice: this command was stopped', 'needs the user's confirmation', '# ack:<id>'), when writing or changing thinktwice rules or handlers (thinktwice.json, ~/.claude/thinktwice.json, .claude/thinktwice.json, .claude/thinktwice.local.json), when running thinktwice check, rules, selftest, init or log, when setting thinktwice up under Codex, or when the thinktwice hook itself fails ('blocking because onFailure is \"block\"', a 'getty-bun: ' or 'agent-bun-runtime: ' line)."
+description: "Use when a Bash or PowerShell command was stopped by thinktwice ('thinktwice: this command was stopped', 'needs the user's confirmation', '# ack:<id>'), when writing or changing thinktwice rules or handlers (thinktwice.json, ~/.claude/thinktwice.json, .claude/thinktwice.json, .claude/thinktwice.local.json), when running thinktwice check, rules, selftest, init or log, when setting thinktwice up under Codex, or when the thinktwice hook itself fails ('blocking because onFailure is \"block\"', a 'getty-bun: ' or 'agent-bun-runtime: ' line)."
 ---
 
 # thinktwice
 
-thinktwice stops a Bash command when a configured rule matches its text. The rules are
+thinktwice stops a command of the Bash or PowerShell tool when a configured rule matches its
+text ("shell command" below means either). The rules are
 regexes and command lists the user wrote; they express what the user wants a second look
 at. A refusal is the user speaking in advance, not an obstacle to route around.
 
 ## A command was stopped
 
-A refusal may arrive prefixed with `PreToolUse:Bash hook error:`. When the text after it
+A refusal may arrive prefixed with `PreToolUse:Bash hook error:` or
+`PreToolUse:PowerShell hook error:`. When the text after it
 starts with `thinktwice:`, that is Claude Code's wording for a clean refusal and the hook
 works. `blocking because onFailure is "block"`, or a `getty-bun: ` or `agent-bun-runtime: `
 line, is a real failure: see "The hook itself fails".
@@ -33,6 +35,8 @@ from a handler, an `Assessment`. Then act by the marker:
    git push origin v1.0
    ```
 
+   The line works the same in the PowerShell tool.
+
    The reason (15 characters or more) quotes the user's words that approved it, then says
    what you checked. It is logged and the user reads it in `thinktwice log`. The ack is a
    line of its own at the very start of the command, before any other text; several ack
@@ -52,7 +56,7 @@ acknowledged command goes to the user's confirmation next (below).
 The command does not run from the agent. Tell the user what you wanted to run and why;
 they run it themselves (`! <command>`) if it has to happen. In a headless run, report it
 as not run. Do not try a variant that the pattern does not catch (another spelling, a
-script file, `eval`, a variable, a different tool doing the same); that defeats the rule
+script file, `eval`, a variable, the other shell tool, `Monitor`, any tool doing the same); that defeats the rule
 and the user's decision. A refusal with a `⛔` next to `⚠` rules stays refused however
 the `⚠` rules are acknowledged.
 
@@ -68,8 +72,9 @@ themselves.
 **`It is too long to check`** (over 32 KiB of checked text)
 
 No rule looked at the command, and an ack does not lift the stop. Usually long content is
-written into the command itself. Write it to a file first, as a command of its own whose
-heredoc body is not checked:
+written into the command itself. Write it to a file first: with your file writing tool (in
+PowerShell the only way, since here-strings are checked), or in Bash as a command of its own
+whose heredoc body is not checked:
 
 ```sh
 cat > notes.md <<'EOF'
@@ -116,11 +121,16 @@ something to look at first:
   `kubectl -n prod delete`; `./wipe.sh` does not find `./wipe.sh.bak`) over a `pattern`.
   A `pattern` is a JavaScript regex; flags only as a leading `(?i)`, `(?m)`, `(?s)`. In
   JSON every backslash is doubled.
+- For the PowerShell tool `commands` ignore case and also find `git.exe push`, `npm.cmd publish`
+  and a quoted full path to the program. In the Bash tool they do not, though Git Bash on
+  Windows runs `git.exe push` and `Git Push`: add a `pattern` with `(?i)` there. A `pattern` or
+  `unless` applies as written in both tools; for PowerShell commands start it with `(?i)`.
 - `unless` excuses a match. `action`: `ack`, `block`, `ask` or a handler name; without
   one, the top-level `action` of the last file that sets one (user file, project file,
   `.claude/thinktwice.local.json`, in that order: a later file's is the default for the
   rules of the earlier files too), `ack` only when no file sets one.
-- Rules see the command without its leading `# ack:` lines. The body of a quoted
+- Rules see the command without its leading `# ack:` lines; in PowerShell that is all, and
+  here-strings are checked whole. In Bash the body of a quoted
   `cat`/`tee` heredoc (`cat > notes.md <<'EOF'`, `cat <<'EOF' > notes.md`, `cat <<'EOF'`)
   is left out only when the command does nothing else: ack lines and such heredocs only,
   blank lines allowed. Device and system paths (`/dev`, `/proc`, `/sys`, any case, also
@@ -166,6 +176,7 @@ A handler is asked what a command could damage; the rule still decides that it i
 }
 ```
 
+- The payload's `tool` is `Bash` or `PowerShell`.
 - `type: "mcp"` calls a `tool` on a `server` (name from `.mcp.json` or `~/.claude.json`), a
   `url` or a stdio `command`; `arguments` is its template like `body`.
 - `${VAR}` works in `url`, `headers` (and MCP `command`, `args`, `env`), never in `body` or
@@ -190,8 +201,9 @@ thinktwice rules                     # files read, rules with action and file, '
 ```
 
 `thinktwice check '<cmd>'` prints the decision for one command and `--assess` also calls
-the handler. But it is itself a Bash command whose text contains `<cmd>`, so a rule that
-matches `<cmd>` stops the check too. Test such commands, for `ack` rules as for `block`
+the handler; `--powershell` checks it as a command of the PowerShell tool (`selftest` reads the
+examples as Bash commands). But it is itself a shell command whose text contains
+`<cmd>`, so a rule that matches `<cmd>` stops the check too. Test such commands, for `ack` rules as for `block`
 rules, through `examples` and `selftest`, or ask the user; an ack needs the user's words
 here as everywhere else.
 
@@ -199,12 +211,13 @@ Claude Code puts an enabled plugin's `bin/` on the Bash tool's `PATH` (documente
 yet run with thinktwice), so `thinktwice` runs by name there; otherwise, as may be the case
 under Codex, run
 `<plugin root>/bin/thinktwice`, the plugin root being two directories above this file
-(`<plugin root>/skills/thinktwice/SKILL.md`).
+(`<plugin root>/skills/thinktwice/SKILL.md`). It is an `sh` script; from PowerShell:
+`. '<plugin root>\bootstrap\getty-bun.cmd' run dist/cli.js rules`.
 
 ## The hook itself fails
 
 When the hook crashes, times out or finds a damaged Bun, Claude Code 2.1.295 or later blocks
-the command. No rule judged it, and as long as the hook fails, every Bash command is
+the command. No rule judged it, and as long as the hook fails, every shell command is
 blocked, also the ones that would repair it. Two failures can concern a single command only.
 `HOOK_INPUT_INVALID: stdin holds more than 1048576 bytes` is a command that is too large:
 write its content with the file tools and send a shorter command. A timeout can come from a
@@ -226,7 +239,7 @@ While Bun is not installed yet, or its download failed, commands run **unchecked
 learn of it, tell the user, and do not use that window for a command a rule would stop.
 
 A broken configuration file does not fail the hook: it is skipped whole and the other
-files still apply. The user gets a notice on every Bash command. You see it at the end of
+files still apply. The user gets a notice on every shell command. You see it at the end of
 a refusal, and next to the result of a command that runs (or that goes to the user's
 permission prompt on Claude Code), as added context: a paragraph starting `thinktwice
 skipped`, one line per broken file with its path and cause. A refusal stands as it is.

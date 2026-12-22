@@ -1,8 +1,10 @@
 # thinktwice
 
-A pause before risky shell commands, for Claude Code users who let an agent run Bash,
-bypass mode included. thinktwice is a `PreToolUse` hook on the Bash tool: when one of your
-rules matches the text of a command, the command is stopped and the agent reads why. Claude Code documents a hook's refusal as binding in
+A pause before risky shell commands, for Claude Code users who let an agent run Bash or
+PowerShell, bypass mode included. thinktwice is a `PreToolUse` hook on Claude Code's two shell
+tools, `Bash` and `PowerShell` (below, a "shell command" is a command of either): when one of
+your rules matches the text of a command, the command is stopped and the agent reads why.
+Claude Code documents a hook's refusal as binding in
 every permission mode, bypass included (seen with thinktwice in headless sessions, in the
 `default`, `acceptEdits`, `bypassPermissions` and `plan` modes).
 
@@ -14,7 +16,9 @@ every permission mode, bypass included (seen with thinktwice in headless session
 - **It is a pause, not a sandbox.** It reads command text. A command that does the same
   thing in a way none of your rules matches runs: a variable or `eval` hides a target, and a
   script written in one command and run in the next is two commands, each checked on its
-  own. An agent can edit or delete any of its configuration files (the user's, the
+  own. It sees the `Bash` and `PowerShell` tools only: Claude Code's `Monitor` tool also runs
+  a shell command, on every platform, and thinktwice does not check it.
+  An agent can edit or delete any of its configuration files (the user's, the
   project's, the local one) with an ordinary command; one in a live run offered to. A
   rule's words match wherever they stand, in a commit message or a `grep` pattern too: with
   an `ack` rule that costs a turn and an acknowledgement, a `block` rule stops the command
@@ -45,9 +49,10 @@ In Claude Code, from Getty's marketplace:
 Then start a new session.
 
 The marketplace installs the latest release, 0.11.2; this README describes `main`, which is
-ahead of it. Not in 0.11.2: the Codex plugin, the install of Bun at session start, and
-blocking when the hook itself fails (in 0.11.2 the command then runs unchecked). See
-[Changes](Changes).
+ahead of it. Not in 0.11.2: the check of the PowerShell tool (its commands run unchecked
+there) and the starter rules for Windows, the Codex plugin, the install of Bun at session
+start, and blocking when the hook itself fails (in 0.11.2 the command then runs unchecked).
+See [Changes](Changes).
 
 To run `main` from a checkout (nothing to build, `dist/` is committed):
 
@@ -64,9 +69,16 @@ thinktwice init --user      # ~/.claude/thinktwice.json; without --user: <projec
 thinktwice selftest
 ```
 
+`init` never changes an existing file: if you have a `thinktwice.json` already, copy new starter
+rules, such as the three for Windows, from the example yourself.
+
 The command is `<plugin>/bin/thinktwice`. Claude Code puts an enabled plugin's `bin/` on the
 Bash tool's `PATH` (documented; not yet run with thinktwice), so a session calls it as
-`thinktwice`.
+`thinktwice`. It is an `sh` script; from PowerShell, start the same program with
+
+```powershell
+. '<plugin>\bootstrap\getty-bun.cmd' run dist/cli.js selftest
+```
 
 ### The runtime
 
@@ -76,7 +88,7 @@ starters (`bootstrap/getty-bun.*`), pinned to one exact Bun version. A `SessionS
 downloads that Bun, checks it against the pinned SHA256 and installs it into
 `~/.getty/runtimes/bun/` (`$GETTY_HOME/runtimes/bun/`); Claude Code sends your first prompt
 once that hook has finished (documented; seen in a headless session, below). Where no
-session start came first (the plugin was added in a running session), the first Bash command
+session start came first (the plugin was added in a running session), the first shell command
 installs it: that command waits for the install and then runs **unchecked**, and so does any
 other started before the install is done. Later commands find Bun there and need no network.
 Nothing is put on `PATH` and no shell file is changed.
@@ -100,7 +112,7 @@ pacman, apk); elsewhere, macOS included, it names the tool only. Where `/bin/sh`
 Until that install has worked, commands are **not** checked: if the download fails
 (offline, a blocked GitHub), the installing hook ends with one `getty-bun: ` line and exit 1,
 and the command runs. Claude Code documents that as a non-blocking error with a `hook failed`
-notice in the terminal; an agent in a headless session saw nothing of it. The next Bash
+notice in the terminal; an agent in a headless session saw nothing of it. The next shell
 command tries again. An update of thinktwice that pins another Bun version starts over the
 same way. To download from a mirror of Bun's release archives, set `GETTY_BUN_MIRROR` to its
 base URL; the pinned SHA256 still decides. `sh <plugin>/bootstrap/getty-bun.sh status`
@@ -130,8 +142,9 @@ copies of the plugin: a crash (`failed; blocking because onFailure is "block"`),
 set to 5 s for the run (`timed out; blocking because …`), and a damaged Bun each blocked the
 command. Without Bun and with a failing download it ran, and so it did after a crash with
 `onFailure` taken out. With an empty `GETTY_HOME` and an install slowed down by 8 s, the
-first command waited for the `SessionStart` hook and was checked. Not run: an interactive
-session, macOS, Windows, a Claude Code older than 2.1.295.
+first command waited for the `SessionStart` hook and was checked. On Windows the crash and the
+empty `GETTY_HOME` were run ("Windows and PowerShell"). Not run: an interactive session, macOS,
+a Claude Code older than 2.1.295.
 
 `test/hooks.test.ts` holds the exit codes for a missing Bun, a damaged one, a crash, a sound
 run and the install hook. For the rest, that a failure blocks is Claude Code's documentation
@@ -139,7 +152,7 @@ of `onFailure`; that musl and Windows on ARM fail is read from the starter's sou
 without `xargs`, the two variables and an input over 1 MiB were each run once by hand on
 Linux (exit 1).
 
-A hook that fails every time therefore blocks **every** Bash command of the agent, the ones
+A hook that fails every time therefore blocks **every** shell command of the agent, the ones
 that would repair it included. The refusal contains `blocking because onFailure is "block"`
 and the hook's own error. The way out is yours, not the agent's:
 
@@ -150,8 +163,9 @@ and the hook's own error. The way out is yours, not the agent's:
   then on nothing is checked.
 
 The hook lines are built for Linux, macOS and Windows (the getty-bun starters). In CI they run
-on all three (below). The live runs that follow used an earlier `hooks/hooks.json`, with one
-hook that installed Bun itself and no `onFailure`. What has run so far outside CI, on Linux
+on all three (below). What ran in sessions on Windows: "Windows and PowerShell". The live runs
+that follow used an earlier `hooks/hooks.json`, with one
+hook that installed Bun itself and no `onFailure`. They ran on Linux
 only: `dist/hook.js` through `getty-bun.sh run`, fed a `PreToolUse` payload recorded from
 Claude Code and a hand-written Codex one (`test/entry.test.ts`); and the plugin in headless
 Claude Code 2.1.339 sessions (`claude -p --plugin-dir`). With Sonnet
@@ -181,7 +195,7 @@ MCP handler (streamable HTTP) gave its verdict in a live session. With Bun insta
 hook run directly through the starter took about 160–260 ms per command, inside a session
 about 270 ms (median); the first start with the Bun download about 6–8 s.
 
-Not yet run on Claude Code: a session on macOS or Windows, an interactive session (for every
+Not yet run on Claude Code: a session on macOS, an interactive session (for every
 action, not only the permission prompt of an `ask` rule), the permission modes `auto` and
 `dontAsk`, the plugin installed from a marketplace, and an `http` handler against a real
 endpoint. What ran on Codex: "Codex".
@@ -196,8 +210,84 @@ two PowerShells. A smaller Windows job installs Bun through `getty-bun.cmd` unde
 PowerShell 5.1, runs the typecheck and the tests on the committed `dist/`, and runs the same
 script under Windows PowerShell 5.1, PowerShell 7 and Git Bash, the shells Claude Code may
 run the hook lines in there. All three jobs passed in CI (ubuntu-latest, macos-latest,
-windows-latest) with the earlier single hook line; with the present lines, those for Codex
-included, they have not run yet.
+windows-latest) with the present hook lines, those for Codex included. With the check of the
+PowerShell tool and the starter rules for Windows they have not run yet.
+
+### Windows and PowerShell
+
+On Windows, Claude Code has a tool `PowerShell` beside `Bash`, and an agent picks it by itself.
+Without Git Bash there is only `PowerShell` (documented). thinktwice checks both with the same
+rules, actions and `# ack:` lines. What differs for a command of the PowerShell tool:
+
+- `commands` ignore case and also find the program with an extension or as a quoted path:
+  `git push` finds `Git Push`, `git.exe push` and `& "C:\Program Files\Git\cmd\git.exe" push`,
+  `npm publish` finds `npm.cmd publish`.
+- `pattern` and `unless` apply as written: start them with `(?i)`, since PowerShell ignores case.
+- There is no heredoc exception. The whole command after its `# ack:` lines is checked,
+  here-strings (`@'…'@`) included; long content or notes go through the agent's file tools.
+
+**Known gap:** in the Bash tool, `commands` match exactly as written. Git Bash on Windows runs
+`git.exe push` and `Git Push` too, and a rule with `"commands": ["git push"]` does not stop them
+there. A `pattern` beside the `commands` does:
+
+```json
+{ "id": "publish", "commands": ["git push"], "pattern": "(?i)\\bgit(\\.exe)?[\"']?\\s+push\\b", "why": "Pushes code." }
+```
+
+It covers these forms, not options in between (`git.exe -C ../lib push`).
+
+Both tools share two more gaps: a `commands` entry does not match across a line continuation
+between its words (`\` in Bash, a backtick in PowerShell, at the end of the line), nor past an
+option whose quoted value contains a blank before the subcommand (`git -C "C:\my repo" push`).
+
+Three starter rules are for Windows; they apply in both tools:
+
+| Rule | Action | Stops | Does not match |
+|---|---|---|---|
+| `win-delete` | `block` | a recursive delete of a drive, a system folder or a user folder (`Remove-Item -Recurse` and its aliases, `rd /s`, `del /s`) | targets from a pipeline or in a variable of your own, a `cd` there first, .NET calls, `robocopy /MIR`, and the forms below |
+| `win-disk` | `ack` | `Format-Volume`, `Clear-Disk`, `Initialize-Disk`, `Remove-Partition`, `diskpart`, `format D:` | a command name put together at run time, .NET calls |
+| `win-power` | `ack` | `Restart-Computer`, `Stop-Computer`, `shutdown` with `/r`, `/s`, `/p`, `/h`, `/g` or `/o`, also as a quoted path or through `Start-Process` | a command name put together at run time, .NET calls, `shutdown` where no command starts (below) |
+
+`win-delete` also blocks a harmless `-WhatIf` run, text that only quotes such a command, and a
+quoted path with a `/` or `\` standing alone between blanks (`rm -r "a / b"`). It knowingly misses
+a target in parentheses (`rm -r ('C:\')`), a trailing `\.` on a drive or system folder (`C:\.`),
+`FileSystem::` paths, `$env:HOMEDRIVE\$env:HOMEPATH`, `-Exclude @(…)` before the target,
+`Start-Process cmd -ArgumentList '/c','rd','/s',…` as a list, and `\` as the target right before a
+line break, `;` or `)` (`Remove-Item -Recurse \; …`): in Bash that is a line continuation or an
+escaped `;` or `)`, as in `find … -exec rm -r x \;`.
+
+`win-disk` misses a quoted volume label with a blank before the drive (`format /v:"my disk" D:`).
+
+`win-power` looks for `shutdown` only where a command starts, so `rg shutdown -g '*.ts'` runs: at
+the start of a line, after `;`, `|`, `&`, `(`, `{`, a backtick or an opening quote, with or
+without a path, and after `sudo`, `ssh HOST`, `psexec HOST`, `cmd /c`, `powershell`, `pwsh`,
+`Start-Process`, `start`, `call`, `exec`, `nohup`, `time`, `then`, `do` and `else`. Behind anything
+else it is missed (`env X=1 shutdown /s`, `if exist x shutdown /s`).
+
+Run live on 2026-12-22 on a Windows 11 test machine with Git Bash: Claude Code 2.1.354 with
+Haiku, `claude -p --plugin-dir`, with harmless marker commands and rules for them, in the Bash
+and in the PowerShell tool:
+
+- A harmless command ran. An `ack` rule stopped its command, which ran with the `# ack:` line
+  when the prompt gave the approval and did not run without one. A `block` rule's command never
+  ran. In `bypassPermissions` everything listed here was run; in the `default` mode with `--allowedTools` the
+  harmless command ran and `ack` and `block` stopped theirs (the acknowledged resend ran only
+  under bypass).
+- With a broken `thinktwice.local.json` the user and the agent got the notice, and the valid
+  file still applied.
+- A crashing hook blocked the command.
+- With an empty `GETTY_HOME` the `SessionStart` hook installed Bun (13.6 s) before the first
+  command, which was checked.
+- A session with `--tools PowerShell` was checked too.
+
+The test suite passed there, the cases that need `sh` or `bash` skipped, and so did the hook
+lines under Windows PowerShell 5.1, PowerShell 7 and Git Bash. Each command takes longer than
+on Linux: with the starter rules the hooks added 1.3 s under Git Bash, 1.4 s under Windows
+PowerShell 5.1 and 1.6 s under PowerShell 7 (median of 15 runs), in the sessions 2.0 s
+(median).
+
+Not run on Windows: an interactive session (so no `ask` prompt), handlers, a machine without Git
+Bash, Windows on ARM (its runtime is not supported, "When the hook itself fails"), Codex.
 
 ## Configuration
 
@@ -242,7 +332,7 @@ nothing there, and `thinktwice init` writes the project or the user file, not th
 A broken file (bad JSON, a bad regex, a rule without `why`) is skipped whole: none of its
 rules, handlers or its `action` apply, not even the valid ones, and a rule of an earlier
 file keeps the `id` the broken file would have replaced. The other files still apply. On
-every Bash command the hook tells the user which file was skipped and why, with the way
+every shell command the hook tells the user which file was skipped and why, with the way
 out (fix the file; `thinktwice rules` shows the problem), as a `systemMessage`, which the
 hosts show to the user, not to the agent. The agent learns of the broken file too. A refusal
 ends its reason with the same notice: a `deny`, on Codex also an `ask` (Codex cannot ask, so
@@ -259,12 +349,12 @@ thinktwice sent the notice as `additionalContext`: the notice arrived as an even
 `type: "system"`, `subtype: "informational"`, its text in `content`, every line prefixed
 with `PreToolUse:Bash says: `; the agent did not see it ("I saw no warnings"). A command
 stopped by a `block` rule of a valid file was still stopped, and the agent named the broken
-file from the refusal text and left it alone. The `additionalContext` is not yet run live
-with thinktwice. Not yet seen in an interactive session; not yet run on Codex, macOS or
-Windows.
+file from the refusal text and left it alone. On Claude Code 2.1.354 under Windows the notice
+reached the agent as well ("Windows and PowerShell"). Not yet seen in an interactive session;
+not yet run on macOS.
 
 `thinktwice rules` and `selftest` list each skipped file on a `!` line and exit 1. With
-`THINKTWICE_ON_FAILURE=closed` a broken file instead fails the hook and every Bash command
+`THINKTWICE_ON_FAILURE=closed` a broken file instead fails the hook and every shell command
 is refused (see "Environment"). Run `thinktwice selftest` after every edit.
 
 Both project files, the local one included, are as trusted as the project's
@@ -318,7 +408,8 @@ carry either file. Read both before working in it.
 | `check` | what to look at before acknowledging; shown with the refusal |
 | `examples` | `hit` and `miss`: commands the rule must and must not match, for `thinktwice selftest` |
 
-What the rules see: the whole command, minus its leading `# ack:` lines and minus the
+What the rules see in the Bash tool (for PowerShell see "Windows and PowerShell"): the whole
+command, minus its leading `# ack:` lines and minus the
 bodies of one kind of heredoc, but only when the command does nothing else. That heredoc is a
 line of its own with `cat` or `tee` and a quoted end word, such as `cat <<'EOF'`,
 `cat > notes.md <<'EOF'`, `cat >> log <<"EOF"` or `tee -a log.txt <<'EOF'`, or with `cat` and
@@ -372,6 +463,8 @@ acknowledgement.
 git push origin v1.0
 ```
 
+The line works the same in PowerShell, where `#` starts a comment too.
+
 ### Long commands and slow patterns
 
 The hook waits for the rules; its `timeout` in `hooks/hooks.json` is 600 seconds. A command
@@ -386,7 +479,8 @@ longest, 27,786, was a heredoc inside a command substitution, and none was over 
 rule runs on it, no handler is asked, and an acknowledgement does not lift the stop. The
 refusal names the length and the limit, and the way out: write the content to a file first
 with a `cat > FILE <<'EOF'` sent as a command of its own (its body is not checked, so it does
-not count), then run a shorter command that uses the file, or split the command. The limit
+not count; for a PowerShell command: with the file writing tool), then run a shorter command
+that uses the file, or split the command. The limit
 applies only when at least one rule is loaded; without one the command is allowed.
 
 The limit keeps patterns whose time grows somewhat faster than the text short of the
@@ -444,6 +538,7 @@ the payload:
 ```json
 {
   "thinktwice": 1,
+  "tool": "Bash",
   "command": "git push origin main",
   "rules": [{ "id": "publish", "why": "…", "check": "…" }],
   "acks": {},
@@ -455,7 +550,8 @@ the payload:
 }
 ```
 
-`acks` holds the acknowledgements the command already carries for these rules.
+`tool` is the shell tool the command is for, `Bash` or `PowerShell`. `acks` holds the
+acknowledgements the command already carries for these rules.
 
 A handler of your own that may clear commands:
 
@@ -564,7 +660,7 @@ or `headers` expands against the cleaned one, where `${NODE_PATH}` is not set.
 | `reasonPath`, `decisionPath` | | dot paths into a JSON answer, list indices as numbers: `choices.0.message.content` |
 | `parse` | | `json`: the value at `reasonPath`/`decisionPath` (one path, or both the same) is itself an answer, as JSON text or object; see the chat-completions example |
 | `timeout` | 20 | seconds; at most 100 |
-| `cache` | 900 | seconds a verdict is kept, keyed by session, handler name, the matching rules and the command as the rules see it (without its leading `# ack:` lines and the dropped heredoc bodies); `0` keeps none. Failures are not kept. Every other setting of the handler is part of the key too, so a changed handler (a removed `mayAllow`, say) is asked again at once |
+| `cache` | 900 | seconds a verdict is kept, keyed by session, shell tool, handler name, the matching rules and the command as the rules see it (without its leading `# ack:` lines and the dropped heredoc bodies); `0` keeps none. Failures are not kept. Every other setting of the handler is part of the key too, so a changed handler (a removed `mayAllow`, say) is asked again at once |
 | `onError` | `ack` | when the handler fails (timeout, HTTP error, unreadable answer, unset variable): `ack` needs an acknowledgement, `block` refuses, `allow` runs the command |
 | `mayAllow` | `false` | lets an `allow` answer run the command; without it `allow` counts as `ack` |
 
@@ -578,17 +674,19 @@ Test a handler with `thinktwice check --assess '<command>'`.
 ## The `thinktwice` command
 
 ```
-thinktwice check [--assess] '<command>'   the decision for one command
-thinktwice rules                          the active rules and where they come from
-thinktwice selftest                       check every rule against its examples
-thinktwice init [--user]                  write a starter thinktwice.json
-thinktwice log [-n N]                     the last refusals and acknowledgements
-thinktwice --version | -V                 the version
-thinktwice help | --help | -h             this list (no or another word: the list, exit 2)
+thinktwice check [--assess] [--powershell] '<command>'
+                               the decision for one command
+thinktwice rules               the active rules and where they come from
+thinktwice selftest            check every rule against its examples
+thinktwice init [--user]       write a starter thinktwice.json
+thinktwice log [-n N]          the last refusals and acknowledgements
+thinktwice --version | -V      the version
+thinktwice help | --help | -h  this list (no or another word: the list, exit 2)
 ```
 
 - `check` prints `allow`, `deny` or `ask`, the matching rules and the refusal text. It asks
-  no handler unless `--assess` is given. It works with the valid files and names each
+  no handler unless `--assess` is given. With `--powershell` the command is checked as one of
+  the PowerShell tool, otherwise as one of Bash. It works with the valid files and names each
   skipped broken file on stderr.
 - `rules` lists the files read, every rule with its action and the file it comes from
   (`(from <path>)`; a rule replaced by a later file names that file), the handlers, and
@@ -598,7 +696,8 @@ thinktwice help | --help | -h             this list (no or another word: the lis
   time (see "Long commands and slow patterns"; exit 1), and each broken file that was
   skipped, with its cause (exit 1).
 - `selftest` runs every rule's `examples` and reports the problems `rules` marks with `!`; it
-  exits 1 on either and names the rules without a `hit` example.
+  exits 1 on either and names the rules without a `hit` example. It reads the examples as Bash
+  commands.
 - `init` copies `examples/thinktwice.json` into the project's `.claude/` or, with `--user`,
   the user's; it never overwrites.
 - `log` shows the last 20 entries (`-n N`) of `log.jsonl`: commands refused by a `block` rule
@@ -607,13 +706,13 @@ thinktwice help | --help | -h             this list (no or another word: the lis
   `denied` for a block too), sent to the prompt (`asked`), acknowledged (`acked`, with the
   reasons) or let through by a handler (`allowed`: an `allow` answer or `onError: "allow"`).
   Each command is shown by its first line after the `# ack:` lines, cut at 160 characters,
-  with `(+N lines)` for the rest.
+  with `(+N lines)` for the rest. In `log.jsonl` itself each entry also has the `tool`.
 
 ## Environment
 
 | Variable | |
 |---|---|
-| `THINKTWICE_ON_FAILURE` | `closed` adds two things to the blocking of `hooks/hooks.json` ("When the hook itself fails"): a broken configuration file fails the hook (its path and cause on stderr) and so refuses every Bash command, instead of being skipped and reported; and an error inside thinktwice ends the hook with exit 2, which blocks on Claude Code before 2.1.295 too. It covers neither a crash before thinktwice's own code runs, nor a timeout, nor a Bun that is not installed yet. On Codex the exit code 2 is always on, and `closed` adds only the first of the two. Default: a broken file is skipped and reported, the other files apply (see "Configuration") |
+| `THINKTWICE_ON_FAILURE` | `closed` adds two things to the blocking of `hooks/hooks.json` ("When the hook itself fails"): a broken configuration file fails the hook (its path and cause on stderr) and so refuses every shell command, instead of being skipped and reported; and an error inside thinktwice ends the hook with exit 2, which blocks on Claude Code before 2.1.295 too. It covers neither a crash before thinktwice's own code runs, nor a timeout, nor a Bun that is not installed yet. On Codex the exit code 2 is always on, and `closed` adds only the first of the two. Default: a broken file is skipped and reported, the other files apply (see "Configuration") |
 | `THINKTWICE_CONFIG` | one configuration file instead of the user's, the project's and the local one |
 | `THINKTWICE_MCP_FILES` | the files MCP server names are looked up in, separated like `PATH` |
 | `THINKTWICE_STATE` | the state directory (log, handler cache); default on Windows `%LOCALAPPDATA%\thinktwice`, else `$XDG_STATE_HOME/thinktwice`, else `~/.local/state/thinktwice` |
