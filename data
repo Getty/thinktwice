@@ -1,0 +1,20 @@
+---
+class: standard
+created: 2026-12-22T02:30:16Z
+id: 41
+priority: medium
+status: backlog
+tags:
+- codex
+- windows
+title: 'Codex unter Windows: ein gescheiterter Hook lässt den Befehl laufen'
+updated: 2026-12-22T02:30:16Z
+---
+
+hooks/codex-hooks.json, commandWindows des Guards: PowerShell -Command macht aus jedem Fehlercode eine 1, Codex blockiert nur bei Exit 2 mit stderr. Ein Hook-Fehler lässt den Befehl dort also ungeprüft laufen (README, "Codex"; k7).
+
+Vorschlag aus der Review von k7: an die Zeile anhängen (Leerzeichen vor dem Semikolon, weil Codex in Sonderfällen cmd nimmt):
+ ; if ($LASTEXITCODE -ne 0) { [Console]::Error.WriteLine("..."); exit 2 }
+Gemessen nur mit pwsh 7.7.1 unter Linux gegen ein Stub-Skript: Exit 0 bleibt 0, 1 und 2 werden 2 mit Meldung. Nicht gemessen: Windows PowerShell 5.1, cmd, der echte Starter, Codex unter Windows.
+
+Fertig, wenn: die Zeile geändert ist, .github/scripts/hook-line.ts im CI-Job windows auch den Fehlerfall (beschädigter Slot) der Codex-Zeile prüft, test/codex-hooks.test.ts, README und skills/thinktwice nachgezogen sind und ein Lauf unter echtem Windows vorliegt. Vor dem Marketplace-Eintrag für Codex sinnvoll.
