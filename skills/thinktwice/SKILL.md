@@ -1,6 +1,6 @@
 ---
 name: thinktwice
-description: "Use when a Bash command was stopped by thinktwice ('thinktwice: this command was stopped', 'needs the user's confirmation', '# ack:<id>'), when writing or changing thinktwice rules or handlers (thinktwice.json, ~/.claude/thinktwice.json, .claude/thinktwice.json, .claude/thinktwice.local.json), when running thinktwice check, rules, selftest, init or log, or when the thinktwice hook itself fails ('blocking because onFailure is \"block\"', a 'getty-bun: ' or 'agent-bun-runtime: ' line)."
+description: "Use when a Bash command was stopped by thinktwice ('thinktwice: this command was stopped', 'needs the user's confirmation', '# ack:<id>'), when writing or changing thinktwice rules or handlers (thinktwice.json, ~/.claude/thinktwice.json, .claude/thinktwice.json, .claude/thinktwice.local.json), when running thinktwice check, rules, selftest, init or log, when setting thinktwice up under Codex, or when the thinktwice hook itself fails ('blocking because onFailure is \"block\"', a 'getty-bun: ' or 'agent-bun-runtime: ' line)."
 ---
 
 # thinktwice
@@ -196,7 +196,8 @@ rules, through `examples` and `selftest`, or ask the user; an ack needs the user
 here as everywhere else.
 
 Claude Code puts an enabled plugin's `bin/` on the Bash tool's `PATH` (documented, not
-yet run with thinktwice), so `thinktwice` runs by name there; otherwise run
+yet run with thinktwice), so `thinktwice` runs by name there; otherwise, as may be the case
+under Codex, run
 `<plugin root>/bin/thinktwice`, the plugin root being two directories above this file
 (`<plugin root>/skills/thinktwice/SKILL.md`).
 
@@ -204,13 +205,22 @@ yet run with thinktwice), so `thinktwice` runs by name there; otherwise run
 
 When the hook crashes, times out or finds a damaged Bun, Claude Code 2.1.295 or later blocks
 the command. No rule judged it, and as long as the hook fails, every Bash command is
-blocked, also the ones that would repair it. One failure concerns a single command only:
-`HOOK_INPUT_INVALID: stdin holds more than 1048576 bytes`, a command that is too large;
-write its content with the file tools and send a shorter command. Do not get around any
-other failure: no other tool that runs the same command, no edit of the plugin, its hooks
-or the settings. Report the refusal text to the user, who repairs the runtime in a terminal
-of their own or switches the plugin off with `/plugin`. What to tell them, by the `getty-bun: ` line (the runtime)
-or `agent-bun-runtime: ` line (the hook entry): [references/runtime.md](references/runtime.md).
+blocked, also the ones that would repair it. Two failures can concern a single command only.
+`HOOK_INPUT_INVALID: stdin holds more than 1048576 bytes` is a command that is too large:
+write its content with the file tools and send a shorter command. A timeout can come from a
+slow `pattern` that only this command's text sets off: report it like every other failure.
+Apart from the too-large command, do not get around any failure, a crash and a damaged Bun
+included: no other tool that runs the same command, no edit of the plugin, its hooks or the
+settings. Report the refusal text to the user, who repairs the runtime in a
+terminal of their own or switches the plugin off with `/plugin`. What to tell them, by the
+`getty-bun: ` line (the runtime) or `agent-bun-runtime: ` line (the hook entry):
+[references/runtime.md](references/runtime.md).
+
+Under Codex on Linux and macOS a failed check blocks too, with `thinktwice: the check itself
+failed, so the command was not run`; the same rules hold. A timeout there, and any failure on
+Windows, lets the command run unchecked, and so do hooks the user has not approved in
+`/hooks` (from Codex 0.164 on, again after every plugin update). Approving them is the
+user's: references/runtime.md, "Under Codex".
 
 While Bun is not installed yet, or its download failed, commands run **unchecked**. If you
 learn of it, tell the user, and do not use that window for a command a rule would stop.

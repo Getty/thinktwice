@@ -10,6 +10,8 @@ it in two ways:
   missing it exits 0 and the command runs **unchecked**; that is also so for the first
   Bash command when no session start installed Bun before it.
 
+`hooks/codex-hooks.json` does the same for Codex, with other outcomes: 6.
+
 `<plugin root>` below is three directories above this file
 (`<plugin root>/skills/thinktwice/references/runtime.md`); the starters are
 `<plugin root>/bootstrap/getty-bun.sh` and `getty-bun.ps1`.
@@ -117,6 +119,29 @@ verbatim:
   listed. `Only hooks from managed settings run here` there means the organization set
   `allowManagedHooksOnly`; `disableAllHooks` turns every hook off. Report what you see;
   change no setting and accept no trust prompt for the user.
+
+## 6. Under Codex
+
+Sections 2 to 4 hold there too; the way to switch the plugin off is
+`codex plugin remove thinktwice@getty`, the user's to run.
+
+- **No command is ever stopped:** first ask the user to look at `/hooks`. Codex skips a hook
+  that is not approved, without an error, and Bash runs **unchecked**. Installing the plugin
+  approves nothing, and from Codex 0.164 on every update of the plugin needs a new review;
+  until then `codex exec` 0.175.0 printed only `hook: PreToolUse Failed`, without a reason,
+  and ran the command.
+  Never approve the hooks for the user or write that state into Codex's `config.toml`.
+- `thinktwice: the check itself failed, so the command was not run`: Linux and macOS, after a
+  crash, a damaged Bun or a failing starter. The command is blocked, and every other one as
+  long as the check fails. The cause is in the line before it, if there is one.
+- Runs unchecked in spite of the failure: a timeout (600 s); on Windows every failure of the
+  starter or the hook; a Bun that is not installed yet. Tell the user when you learn of it,
+  and do not use that window for a command a rule would stop.
+- The hooks set no `onFailure: "block"`: Codex 0.153.4 ignores it, and from 0.173 on it would
+  block every Bash command after each update until the hooks are reviewed. Do not add it.
+- An `ask` rule refuses; the user runs the command themselves. The configuration files are
+  the same as under Claude Code (`~/.claude/thinktwice.json` and the project's `.claude/`).
+- `thinktwice` may not be on the `PATH`: run `<plugin root>/bin/thinktwice`.
 
 Report what ran and what it printed. `ensure` is fine to run without asking again; never
 edit the plugin's `bootstrap/` files or its pin on the user's machine.

@@ -9,6 +9,11 @@ Revision history for thinktwice
     out.
   - Bun is installed at session start, otherwise with the first Bash command,
     which then runs unchecked. A failed download still blocks nothing.
+  - Codex: the plugin has a manifest and hooks for Codex. Approve them in
+    /hooks after installing, and from Codex 0.164 on after every update: until
+    then Codex skips them and Bash runs unchecked. An `ask` rule refuses there.
+    On Linux and macOS a failing check blocks the command; a timeout, and any
+    failure on Windows, lets it run (README, "Codex").
 
 0.11.2    2026-12-11 04:23:11Z
   - Runs on `@getty/agent-bun-runtime` 0.3.4 and its starters: both follow only

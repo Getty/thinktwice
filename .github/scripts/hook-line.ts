@@ -1,4 +1,4 @@
-// The hook lines of hooks/hooks.json, run the way Claude Code runs a hook in shell form
+// The hook lines of hooks/hooks.json (and, at the end, of hooks/codex-hooks.json), run the way Claude Code runs a hook in shell form
 // (k13, k39): `${CLAUDE_PLUGIN_ROOT}` replaced by this checkout, which is exported too, as
 // a host does; a PreToolUse payload recorded from Claude Code on stdin; a temporary HOME,
 // USERPROFILE, project and state directory; the starter rules of examples/thinktwice.json.
@@ -16,6 +16,11 @@
 // GETTY_HOME (Bun not installed yet) it exits 0 with nothing on stdout and installs nothing.
 // The `ensure` line, the same on Bash and on SessionStart: exit 0, nothing on stdout, with
 // the runtime ready.
+//
+// The lines of hooks/codex-hooks.json, whose text test/codex-hooks.test.ts holds, run after
+// that in the shells Codex may use: `command` under sh and bash, `commandWindows` under both
+// PowerShells (not Git Bash). The guard denies `rm -rf /`; `ensure` exits 0 with nothing on
+// stdout.
 //
 // GETTY_HOME is the runtime the starter's `ensure` installed (GETTY_HOME, else ~/.getty,
 // read before HOME is replaced), and GETTY_BUN_MIRROR points where nothing listens, so no run
@@ -59,6 +64,13 @@ function expectLines(where: string, found: HookEntry[], expected: string[]): voi
 expectLines("Bash", onBash, [GUARD, ENSURE]);
 expectLines("SessionStart", onSessionStart, [ENSURE]);
 const inCheckout = (template: string) => template.replaceAll("${CLAUDE_PLUGIN_ROOT}", ROOT);
+const codexHooks = JSON.parse(readFileSync(join(ROOT, "hooks", "codex-hooks.json"), "utf8")) as {
+  hooks: { PreToolUse: { hooks: { command: string; commandWindows: string }[] }[] };
+};
+const [codexGuard, codexEnsure] = codexHooks.hooks.PreToolUse[0]!.hooks.map((h) =>
+  (IS_WIN ? h.commandWindows : h.command).replaceAll("${PLUGIN_ROOT}", ROOT),
+);
+if (!codexGuard?.includes("dist/hook.js codex") || !codexEnsure?.includes(" ensure")) fail("hooks/codex-hooks.json: not the guard, then ensure");
 const guard = inCheckout(GUARD);
 const ensure = inCheckout(ENSURE);
 
@@ -104,6 +116,7 @@ const env: Record<string, string | undefined> = {
   GETTY_HOME: gettyHome,
   GETTY_BUN_MIRROR: "http://127.0.0.1:9",
   CLAUDE_PLUGIN_ROOT: ROOT,
+  PLUGIN_ROOT: ROOT,
   CLAUDE_PROJECT_DIR: project,
   THINKTWICE_CONFIG: join(ROOT, "examples", "thinktwice.json"),
   THINKTWICE_STATE: join(tmp, "state"),
@@ -142,7 +155,7 @@ function denied(stdout: string): boolean {
   }
 }
 
-process.stdout.write(`guard line:  ${guard}\nensure line: ${ensure}\nGETTY_HOME: ${gettyHome}\n`);
+process.stdout.write(`guard line:  ${guard}\nensure line: ${ensure}\nCodex guard line:  ${codexGuard}\nCodex ensure line: ${codexEnsure}\nGETTY_HOME: ${gettyHome}\n`);
 try {
   for (const [i, shell] of shells.entries()) {
     if (shell.bin === null) {
@@ -171,6 +184,12 @@ try {
 
     const ensured = await run(shell.argv(shell.bin, ensure), { ...recorded, cwd: project });
     check(shell.name, "ensure with the runtime ready: exit 0, nothing on stdout", ensured.code === 0 && ensured.stdout === "", ensured);
+
+    if (shell.name === "Git Bash") continue;
+    const codexDeny = await run(shell.argv(shell.bin, codexGuard), { ...payload("rm -rf /"), turn_id: "t" });
+    check(shell.name, "Codex: rm -rf / is denied by [rm-root]", codexDeny.code === 0 && codexDeny.stderr === "" && denied(codexDeny.stdout), codexDeny);
+    const codexEnsured = await run(shell.argv(shell.bin, codexEnsure), payload("ls"));
+    check(shell.name, "Codex: ensure with the runtime ready: exit 0, nothing on stdout", codexEnsured.code === 0 && codexEnsured.stdout === "", codexEnsured);
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true });

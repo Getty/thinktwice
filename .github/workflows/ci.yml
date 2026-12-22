@@ -161,7 +161,7 @@ jobs:
         # missing, an empty glob) both fail.
         run: |
           rc=0
-          grep -l $'\r' bootstrap/getty-bun.cmd bootstrap/getty-bun.sh bootstrap/getty-bun.ps1 hooks/hooks.json dist/*.js || rc=$?
+          grep -l $'\r' bootstrap/getty-bun.cmd bootstrap/getty-bun.sh bootstrap/getty-bun.ps1 hooks/hooks.json hooks/codex-hooks.json dist/*.js || rc=$?
           if [ "$rc" -ne 1 ]; then
             echo "CR bytes in the checkout, or a file missing (grep exit $rc)" >&2
             exit 1

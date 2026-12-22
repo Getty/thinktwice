@@ -1,0 +1,35 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/bootstrap/getty-bun.sh\" ensure",
+            "commandWindows": "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${PLUGIN_ROOT}\\bootstrap\\getty-bun.ps1\" ensure",
+            "timeout": 600
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/bootstrap/getty-bun.sh\" run-ready dist/hook.js codex || { echo 'thinktwice: the check itself failed, so the command was not run' >&2; exit 2; }",
+            "commandWindows": "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${PLUGIN_ROOT}\\bootstrap\\getty-bun.ps1\" run-ready dist/hook.js codex",
+            "timeout": 600
+          },
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/bootstrap/getty-bun.sh\" ensure",
+            "commandWindows": "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${PLUGIN_ROOT}\\bootstrap\\getty-bun.ps1\" ensure",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -104,6 +104,8 @@ prints the runtime's state, `ensure` installs it by hand.
 
 ### When the hook itself fails
 
+This section is about Claude Code; for Codex see "Codex".
+
 The hook that checks a command is set to block when it fails (`"onFailure": "block"` in
 `hooks/hooks.json`). That needs **Claude Code 2.1.295 or later**. Before that version a
 failing hook lets the command run (Claude Code's changelog); whether an older version
@@ -175,21 +177,23 @@ MCP handler (streamable HTTP) gave its verdict in a live session. With Bun insta
 hook run directly through the starter took about 160–260 ms per command, inside a session
 about 270 ms (median); the first start with the Bun download about 6–8 s.
 
-Not yet run: a session on macOS or Windows, Codex, an interactive session (for every action, not only the
-permission prompt of an `ask` rule), the permission modes `auto` and `dontAsk`, the plugin
-installed from a marketplace, and an `http` handler against a real endpoint.
+Not yet run on Claude Code: a session on macOS or Windows, an interactive session (for every
+action, not only the permission prompt of an `ask` rule), the permission modes `auto` and
+`dontAsk`, the plugin installed from a marketplace, and an `http` handler against a real
+endpoint. What ran on Codex: "Codex".
 
 The CI (`.github/workflows/ci.yml`) runs the check on Linux and macOS, and there also the
 hook lines of `hooks/hooks.json`, exactly as written, under `sh` and `bash`
 (`.github/scripts/hook-line.ts`): `rm -rf /` must be denied, the recorded command must
 pass, exit code 2 must come through, without an installed Bun the check must let the
 command pass and install nothing, and with one the install hook must exit 0 with nothing on
-stdout. A smaller Windows job installs Bun through `getty-bun.cmd` under Windows PowerShell
-5.1, runs the typecheck and the tests on the committed `dist/`, and runs the same script
-under Windows PowerShell 5.1, PowerShell 7 and Git Bash, the shells Claude Code may run the
-hook lines in there. All three jobs passed in CI (ubuntu-latest, macos-latest,
-windows-latest) with the earlier single hook line; with the present lines they have not run
-yet.
+stdout. Of the Codex lines the script runs the refusal and the install, on Windows under the
+two PowerShells. A smaller Windows job installs Bun through `getty-bun.cmd` under Windows
+PowerShell 5.1, runs the typecheck and the tests on the committed `dist/`, and runs the same
+script under Windows PowerShell 5.1, PowerShell 7 and Git Bash, the shells Claude Code may
+run the hook lines in there. All three jobs passed in CI (ubuntu-latest, macos-latest,
+windows-latest) with the earlier single hook line; with the present lines, those for Codex
+included, they have not run yet.
 
 ## Configuration
 
@@ -605,20 +609,86 @@ thinktwice help | --help | -h             this list (no or another word: the lis
 
 | Variable | |
 |---|---|
-| `THINKTWICE_ON_FAILURE` | `closed` adds two things to the blocking of `hooks/hooks.json` ("When the hook itself fails"): a broken configuration file fails the hook (its path and cause on stderr) and so refuses every Bash command, instead of being skipped and reported; and an error inside thinktwice ends the hook with exit 2, which blocks on Claude Code before 2.1.295 too. It covers neither a crash before thinktwice's own code runs, nor a timeout, nor a Bun that is not installed yet. Default: a broken file is skipped and reported, the other files apply (see "Configuration") |
+| `THINKTWICE_ON_FAILURE` | `closed` adds two things to the blocking of `hooks/hooks.json` ("When the hook itself fails"): a broken configuration file fails the hook (its path and cause on stderr) and so refuses every Bash command, instead of being skipped and reported; and an error inside thinktwice ends the hook with exit 2, which blocks on Claude Code before 2.1.295 too. It covers neither a crash before thinktwice's own code runs, nor a timeout, nor a Bun that is not installed yet. On Codex the exit code 2 is always on, and `closed` adds only the first of the two. Default: a broken file is skipped and reported, the other files apply (see "Configuration") |
 | `THINKTWICE_CONFIG` | one configuration file instead of the user's, the project's and the local one |
 | `THINKTWICE_MCP_FILES` | the files MCP server names are looked up in, separated like `PATH` |
 | `THINKTWICE_STATE` | the state directory (log, handler cache); default on Windows `%LOCALAPPDATA%\thinktwice`, else `$XDG_STATE_HOME/thinktwice`, else `~/.local/state/thinktwice` |
 | `THINKTWICE_LOG` | the log file; default `<state>/log.jsonl` |
 | `CLAUDE_CONFIG_DIR` | where the user's `thinktwice.json` and `.claude.json` are looked for, instead of `~/.claude` |
 
-They are read from the environment Claude Code runs in.
+They are read from the environment Claude Code or Codex runs in.
 
 ## Codex
 
-The hook entry already serves Codex (`dist/hook.js codex`); there an `ask` becomes a refusal,
-because a Codex hook cannot ask the user, and the user runs the command themselves. The Codex
-plugin (manifest, hook file, marketplace entry) is not shipped yet.
+The plugin carries a Codex manifest (`.codex-plugin/plugin.json`) and hooks of its own for
+Codex (`hooks/codex-hooks.json`). It ran as an installed plugin in `codex exec` on Linux; what
+ran and what did not is at the end of this section.
+
+Getty's marketplace has no Codex entry for thinktwice yet. Once it has one:
+
+```sh
+codex plugin marketplace add https://github.com/Getty/marketplace.git
+codex plugin add thinktwice@getty
+```
+
+**Then approve its hooks: start `codex` and review them in `/hooks`.** Installing the plugin
+does not approve them. Codex skips a hook that is not approved, without an error, and every
+Bash command runs **unchecked**. From Codex 0.164 on the approval covers the contents of the
+plugin, so after **every update** of thinktwice Bash runs unchecked again until you have
+reviewed the hooks again. In that state `codex exec` 0.175.0 printed only
+`hook: PreToolUse Failed`, without a reason, and ran the command. Up to 0.163 a new review is
+needed only when an update changes the hook lines.
+
+What differs from Claude Code:
+
+- An `ask` becomes a refusal, because a Codex hook cannot ask the user; the user runs the
+  command themselves.
+- The configuration files are the same ones (`~/.claude/thinktwice.json` and the two in the
+  project's `.claude/`), so one set of rules serves both hosts.
+- `thinktwice` may not be on the `PATH` there. Its full path in an installed plugin is
+  `${CODEX_HOME:-~/.codex}/plugins/cache/getty/thinktwice/<version>/bin/thinktwice`.
+
+When the check itself fails:
+
+| What happens | The command |
+|---|---|
+| Linux, macOS: the hook crashes, also without a message, or the installed Bun is damaged, or the starter cannot run Bun here | blocked |
+| Windows: the starter or the hook fails | runs unchecked |
+| the hook runs into its timeout (600 s) | runs unchecked |
+| Bun is not installed yet, or its download failed | runs unchecked; the hooks install it at session start and beside each Bash command |
+| the hooks are not approved, or not again after an update | runs unchecked |
+| a broken configuration file | as on Claude Code: the file is skipped, the other files apply; with `THINKTWICE_ON_FAILURE=closed` the hook fails instead |
+
+On Linux and macOS the hook line turns every failure into exit code 2 with a line on stderr
+(`thinktwice: the check itself failed, so the command was not run`), which Codex reads as a
+block. As on Claude Code, a check that fails every time then blocks every Bash command; the
+way out is to repair the runtime in a terminal of your own ("When the hook itself fails") or
+`codex plugin remove thinktwice@getty`. On Windows the line has no such part: PowerShell, the
+shell Codex uses there by default, turns the failing exit code into 1, and that blocks nothing.
+
+`hooks/codex-hooks.json` does not use Codex's own `onFailure: "block"`. Codex 0.153.4 ignores
+it, and from 0.173 on it also counts missing approval after an update as a failure: every Bash
+command would be blocked after each update until the hooks are reviewed.
+
+Run live in `codex exec` with codex-cli 0.153.4 and 0.175.0, Linux x64, with a mock model, the
+plugin installed from a local test marketplace; both versions gave the same results:
+
+- With the hooks approved, a harmless command ran and a `block` rule refused its command.
+- A crash of the hook entry, a silent exit 1 and a damaged Bun each blocked the command.
+- Without Bun, and with its download failing, the command ran.
+- With the hooks not approved, the command ran unchecked, and no line named the hooks.
+- The skill was loaded.
+
+On 0.175.0 every change of a plugin file tried, the version alone included, turned the
+approved hooks `modified`, and commands ran unchecked.
+
+Not run on Codex: the interactive TUI, a real model, macOS, Windows, and a hook that runs into
+its timeout. What the table says about the timeout is agent-bun-runtime's finding from Codex's
+source, and so is 0.164 as the version from which an approval covers the plugin's contents.
+PowerShell's exit code was seen with PowerShell 7.4 on Linux, not on Windows. That exit code 2
+blocks only with a line on stderr was measured with a probe hook on codex-cli 0.153.4 and
+0.159.3 (Linux x64, a mock model). `test/codex-hooks.test.ts` runs the hook lines under `sh`: a
+refusal, a harmless command, a missing and a damaged Bun, a crash with and without a message.
 
 ## Licence
 

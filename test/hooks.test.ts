@@ -8,36 +8,31 @@
 // runs the line there. A host reads exit 0 as "no verdict unless stdout says one", exit 2 as
 // the hook's own block, and any other exit as a failed hook, which "onFailure" decides.
 //
-// No run downloads Bun: GETTY_BUN_MIRROR points where nothing listens. The ready runtime is
-// the one in GETTY_HOME, else ~/.getty, as for test/entry.test.ts.
+// No run downloads Bun, see test/lib/hook-lines.ts.
 
 import { describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import type { Context } from "../src/types.ts";
 import { context, tmp, tree } from "./lib/helper.ts";
-
-const ROOT = dirname(import.meta.dir);
-const WIN = process.platform === "win32";
+import {
+  expectReadyRuntime,
+  type Hook,
+  lineEnv,
+  readHooks,
+  REAL_GETTY_HOME,
+  ROOT,
+  spawn,
+  status,
+  WIN,
+} from "./lib/hook-lines.ts";
 
 const starter = (args: string) => `. "\${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.cmd" ${args}; exit $LASTEXITCODE`;
 const GUARD = { type: "command", command: starter("run-ready dist/hook.js claude-code"), timeout: 600, onFailure: "block" };
 const ENSURE = { type: "command", command: starter("ensure"), timeout: 600, onFailure: "continue" };
 
-interface Hook {
-  type: string;
-  command: string;
-  timeout?: number;
-  onFailure?: string;
-  async?: boolean;
-}
-interface Matcher {
-  matcher?: string;
-  hooks: Hook[];
-}
-const HOOKS = (JSON.parse(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8")) as { hooks: Record<string, Matcher[] | undefined> }).hooks;
+const HOOKS = readHooks("hooks.json");
 
 const onBash = (HOOKS.PreToolUse ?? []).filter((m) => m.matcher === "Bash").flatMap((m) => m.hooks);
 const onSessionStart = (HOOKS.SessionStart ?? []).flatMap((m) => m.hooks);
@@ -67,47 +62,13 @@ function ensureLine(): string {
   return found[0]!.command;
 }
 
-const REAL_GETTY_HOME = process.env.GETTY_HOME || join(homedir(), ".getty");
-
-function hookEnv(ctx: Context, gettyHome: string, pluginRoot: string): Record<string, string> {
-  return {
-    PATH: process.env.PATH ?? "/usr/bin:/bin",
-    ...ctx.env,
-    GETTY_HOME: gettyHome,
-    GETTY_BUN_MIRROR: "http://127.0.0.1:9",
-    CLAUDE_PLUGIN_ROOT: pluginRoot,
-    CLAUDE_PROJECT_DIR: ctx.project,
-    THINKTWICE_CONFIG: join(ROOT, "examples", "thinktwice.json"),
-  };
-}
-
-async function spawn(argv: string[], env: Record<string, string>, cwd: string, input: string) {
-  const proc = Bun.spawn(argv, {
-    cwd,
-    env,
-    stdin: new TextEncoder().encode(input),
-    stdout: "pipe",
-    stderr: "pipe",
-    timeout: 20_000,
-  });
-  const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-  return { code, stdout, stderr };
-}
-
 /** One hook line under `sh -c`, with `command` as the Bash command of the recorded payload. */
 function runLine(line: string, gettyHome: string, pluginRoot: string = ROOT, command = "rm -rf /") {
   const ctx = context();
   const recorded = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "pre-tool-use.bash.json"), "utf8")) as Record<string, unknown>;
   const payload = JSON.stringify({ ...recorded, cwd: ctx.project, tool_input: { command } });
-  return spawn(["sh", "-c", line.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)], hookEnv(ctx, gettyHome, pluginRoot), ctx.project, payload);
-}
-
-/** What `getty-bun.sh status` says about the slot under `gettyHome`; it writes nothing. */
-async function status(gettyHome: string): Promise<{ slot: string; state: string }> {
-  const ctx = context();
-  const r = await spawn(["sh", join(ROOT, "bootstrap", "getty-bun.sh"), "status"], hookEnv(ctx, gettyHome, ROOT), ctx.project, "");
-  expect([r.code, r.stderr]).toEqual([0, ""]);
-  return JSON.parse(r.stdout) as { slot: string; state: string };
+  const env = lineEnv(ctx, gettyHome, { CLAUDE_PLUGIN_ROOT: pluginRoot, CLAUDE_PROJECT_DIR: ctx.project });
+  return spawn(["sh", "-c", line.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)], env, ctx.project, payload);
 }
 
 /** A failed hook for the host: neither a pass (0) nor the hook's own block (2), no answer on stdout. */
@@ -115,10 +76,6 @@ function expectFailedHook(r: { code: number; stdout: string; stderr: string }): 
   expect(r.code, r.stderr).not.toBe(0);
   expect(r.code, r.stderr).not.toBe(2);
   expect(r.stdout).toBe("");
-}
-
-async function expectReadyRuntime(): Promise<void> {
-  expect((await status(REAL_GETTY_HOME)).state, `runtime under ${REAL_GETTY_HOME}`).toBe("ready");
 }
 
 describe.skipIf(WIN)("the lines of hooks/hooks.json under sh -c", () => {

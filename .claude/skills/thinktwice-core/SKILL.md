@@ -22,6 +22,7 @@ Source: `CLAUDE.md`, `Changes`.
 | `src/cli.ts`, `bin/thinktwice` | the `thinktwice` command (`dist/cli.js`) |
 | `src/version.ts` | must equal `package.json` `version` (`test/version.test.ts`) |
 | `hooks/hooks.json` | the check on Bash: `bootstrap/getty-bun.cmd run-ready dist/hook.js claude-code` with `onFailure: "block"`; `ensure` beside it and on SessionStart installs Bun, `onFailure: "continue"`; timeout 600 |
+| `.codex-plugin/plugin.json`, `hooks/codex-hooks.json` | the Codex plugin: same check through `getty-bun.sh`; on Linux and macOS a failure ends with exit 2 and blocks, on Windows not yet |
 | `bootstrap/` | getty-bun starters, rendered from agent-bun-runtime at its tag; never edited by hand |
 | `examples/thinktwice.json` | starter rules, written by `thinktwice init` |
 | `test/` | `bun test`; `test/lib/setup.ts` is preloaded (`bunfig.toml`), fixtures in `test/fixtures/` |
@@ -60,8 +61,8 @@ Source: `CLAUDE.md`, `package.json` `scripts`. Run it with the Bun the starter p
 - `Changes` is in CPAN format with a `{{$NEXT}}` section for unreleased user-visible
   changes; the team build itself is no entry there.
 - The version line of the agent-developer family is 0.11.x: the first release is 0.11.0
-  (`package.json`, `src/version.ts`, `Changes`; `.claude-plugin/plugin.json` carries no
-  version field yet, a future `.codex-plugin/plugin.json` does).
+  (`package.json`, `src/version.ts`, `.codex-plugin/plugin.json`, `Changes`;
+  `.claude-plugin/plugin.json` carries no version field yet).
 - Licence Artistic-2.0. The repository `Getty/thinktwice` is public; a push to `main`
   reaches users once the plugin is in the `getty` marketplace.
 - Open work and decisions so far: `docs/handoff.md`; the cards are on the karr board.

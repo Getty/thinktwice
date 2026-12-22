@@ -2106,11 +2106,12 @@ var handler = makeHandler();
 
 // src/hook.ts
 var codecs = { "claude-code": claudeCode, codex };
-var codec = codecs[process.argv[2] ?? ""];
+var host = process.argv[2] ?? "";
+var codec = codecs[host];
 if (codec === undefined) {
   process.stderr.write(`thinktwice: unknown host ${JSON.stringify(process.argv[2])}
 `);
   process.exit(1);
 }
-var onFailure = process.env.THINKTWICE_ON_FAILURE === "closed" ? "closed" : "open";
+var onFailure = host === "codex" || process.env.THINKTWICE_ON_FAILURE === "closed" ? "closed" : "open";
 process.exit(await main({ codec, handler, onFailure }));

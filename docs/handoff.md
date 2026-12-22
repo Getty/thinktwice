@@ -90,8 +90,12 @@ No work on that server or for its tool remains (Getty, 2026-12-06).
    a command was stopped), a setup skill per `getty-bun-integration`.
 3. `.github/workflows/ci.yml` runs Linux, macOS and Windows (job `windows` since k13) and
    the hook-line step of `check`; all green in CI run 48143045108 on `b290747` (k36).
-4. Codex: the entry already takes `codex` (an `ask` becomes a deny there); manifest, hook
-   file and marketplace entry are missing (k7; Getty 2026-12-08: not needed for now).
+4. Codex (k7, 2026-12-22): `.codex-plugin/plugin.json` and `hooks/codex-hooks.json` are there;
+   the entry in the `getty` marketplace is the hub's, after the first tag that holds them.
+   Ran live on codex-cli 0.153.4 and 0.175.0 (Linux x64, mock model; README, "Codex").
+   Open: a run on Windows (a failing check lets the command run there, k41), and whether the guard
+   gets `onFailure: "block"` (Codex 0.173 or later; it would also block Bash after every
+   update until the hooks are approved again): Getty's decision.
 5. Publish: `Getty/thinktwice` is public since 2026-12-06. v0.11.0 is tagged; 0.11.1
    (SDK 0.3.3, add-context for a broken file, k37) and 0.11.2 (SDK 0.3.4, starters with
    https-only redirects) are stamped locally; their tags and the entry
