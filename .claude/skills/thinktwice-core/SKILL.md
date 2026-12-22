@@ -21,7 +21,7 @@ Source: `CLAUDE.md`, `Changes`.
 | `src/handler.ts`, `src/hook.ts` | hook handler and entry (`dist/hook.js <host>`, host `claude-code` or `codex`) |
 | `src/cli.ts`, `bin/thinktwice` | the `thinktwice` command (`dist/cli.js`) |
 | `src/version.ts` | must equal `package.json` `version` (`test/version.test.ts`) |
-| `hooks/hooks.json` | the plugin's hook line: `bootstrap/getty-bun.cmd run dist/hook.js claude-code`, timeout 600 |
+| `hooks/hooks.json` | the check on Bash: `bootstrap/getty-bun.cmd run-ready dist/hook.js claude-code` with `onFailure: "block"`; `ensure` beside it and on SessionStart installs Bun, `onFailure: "continue"`; timeout 600 |
 | `bootstrap/` | getty-bun starters, rendered from agent-bun-runtime at its tag; never edited by hand |
 | `examples/thinktwice.json` | starter rules, written by `thinktwice init` |
 | `test/` | `bun test`; `test/lib/setup.ts` is preloaded (`bunfig.toml`), fixtures in `test/fixtures/` |
@@ -42,7 +42,7 @@ Source: `CLAUDE.md`, `package.json` `scripts`. Run it with the Bun the starter p
   `src/`. `test/entry.test.ts` tests the committed `dist/`: build before testing it.
 - `test/entry.test.ts` uses the runtime in `GETTY_HOME` or `~/.getty`: through
   `getty-bun.sh` on Linux and macOS, through `getty-bun.cmd` under cmd.exe, PowerShell 5.1 and
-  pwsh on Windows (CI job `windows`); `.github/scripts/hook-line.ts` runs the exact line of
+  pwsh on Windows (CI job `windows`); `.github/scripts/hook-line.ts` runs the exact lines of
   `hooks/hooks.json` in CI. Tests and live runs use a temporary `HOME`, `GETTY_HOME`, `CODEX_HOME`, never
   the real `~/.claude`, `~/.getty` or `~/.codex`.
 - Temporary directories live under one `thinktwice-test-*` root that `test/lib/setup.ts`

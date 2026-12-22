@@ -1,6 +1,6 @@
-// The hook line of hooks/hooks.json, run the way Claude Code runs a hook in shell form
-// (k13): `${CLAUDE_PLUGIN_ROOT}` replaced by this checkout, which is exported too, as a host
-// does; a PreToolUse payload recorded from Claude Code on stdin; a temporary HOME,
+// The hook lines of hooks/hooks.json, run the way Claude Code runs a hook in shell form
+// (k13, k39): `${CLAUDE_PLUGIN_ROOT}` replaced by this checkout, which is exported too, as
+// a host does; a PreToolUse payload recorded from Claude Code on stdin; a temporary HOME,
 // USERPROFILE, project and state directory; the starter rules of examples/thinktwice.json.
 //
 // Hook shells: on Windows, Windows PowerShell 5.1, PowerShell 7 and Git Bash. Claude Code
@@ -9,18 +9,22 @@
 // not documented, so both run. Elsewhere sh and bash, so that the script runs locally too.
 // A shell that is missing is a failure, never a skip.
 //
-// Per shell: `rm -rf /` is denied (exit 0, the deny on stdout, nothing on stderr); the
-// recorded command (`pwd`) passes (exit 0, nothing on stdout or stderr); a broken
-// configuration with THINKTWICE_ON_FAILURE=closed ends with exit 2, which under PowerShell
-// only the line's `; exit $LASTEXITCODE` keeps.
+// Per shell, the guard line (`run-ready dist/hook.js`): `rm -rf /` is denied (exit 0, the
+// deny on stdout, nothing on stderr); the recorded command (`pwd`) passes (exit 0, nothing
+// on stdout or stderr); a broken configuration with THINKTWICE_ON_FAILURE=closed ends with
+// exit 2, which under PowerShell only the line's `; exit $LASTEXITCODE` keeps; with an empty
+// GETTY_HOME (Bun not installed yet) it exits 0 with nothing on stdout and installs nothing.
+// The `ensure` line, the same on Bash and on SessionStart: exit 0, nothing on stdout, with
+// the runtime ready.
 //
 // GETTY_HOME is the runtime the starter's `ensure` installed (GETTY_HOME, else ~/.getty,
-// read before HOME is replaced), so no run downloads Bun. Exit 1 on any deviation, also when
-// the line in hooks/hooks.json is not the documented one.
+// read before HOME is replaced), and GETTY_BUN_MIRROR points where nothing listens, so no run
+// downloads Bun. Exit 1 on any deviation, also when the lines in hooks/hooks.json are not the
+// documented ones.
 //
 //   "$BUN" .github/scripts/hook-line.ts
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -37,17 +41,26 @@ interface HookEntry {
   command: string;
 }
 const hooks = JSON.parse(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8")) as {
-  hooks: { PreToolUse: { matcher: string; hooks: HookEntry[] }[] };
+  hooks: Record<"PreToolUse" | "SessionStart", { matcher?: string; hooks: HookEntry[] }[]>;
 };
-const entries = hooks.hooks.PreToolUse.filter((m) => m.matcher === "Bash").flatMap((m) => m.hooks);
-if (entries.length !== 1 || entries[0]!.type !== "command") fail(`expected one command hook on Bash in hooks/hooks.json, found ${entries.length}`);
-const template = entries[0]!.command;
+const onBash = hooks.hooks.PreToolUse.filter((m) => m.matcher === "Bash").flatMap((m) => m.hooks);
+const onSessionStart = hooks.hooks.SessionStart.flatMap((m) => m.hooks);
 // The Claude Code hook line of skill getty-bun-integration (claude-code.md, "Windows: the
 // dot-sourced polyglot"), entry dist/hook.js with the host word claude-code. Another host
 // word (codex) gives the same deny, so the runs below cannot tell; this comparison does.
-const DOCUMENTED = '. "${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.cmd" run dist/hook.js claude-code; exit $LASTEXITCODE';
-if (template !== DOCUMENTED) fail(`the hook line of hooks/hooks.json is not the documented one\n  found:    ${template}\n  expected: ${DOCUMENTED}`);
-const line = template.replaceAll("${CLAUDE_PLUGIN_ROOT}", ROOT);
+const starter = (args: string) => `. "\${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.cmd" ${args}; exit $LASTEXITCODE`;
+const GUARD = starter("run-ready dist/hook.js claude-code");
+const ENSURE = starter("ensure");
+function expectLines(where: string, found: HookEntry[], expected: string[]): void {
+  const lines = found.map((h) => (h.type === "command" ? h.command : `(type ${h.type})`));
+  if (JSON.stringify(lines) === JSON.stringify(expected)) return;
+  fail(`the hook lines on ${where} in hooks/hooks.json are not the documented ones\n  found:    ${lines.join("\n            ")}\n  expected: ${expected.join("\n            ")}`);
+}
+expectLines("Bash", onBash, [GUARD, ENSURE]);
+expectLines("SessionStart", onSessionStart, [ENSURE]);
+const inCheckout = (template: string) => template.replaceAll("${CLAUDE_PLUGIN_ROOT}", ROOT);
+const guard = inCheckout(GUARD);
+const ensure = inCheckout(ENSURE);
 
 /** Git for Windows' bash.exe, never the WSL launcher in System32. */
 function gitBash(): string | null {
@@ -62,9 +75,9 @@ function gitBash(): string | null {
   return candidates.find((c) => existsSync(c)) ?? null;
 }
 
-const powerShell = (bin: string) => [bin, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", line];
-const posix = (bin: string) => [bin, "-c", line];
-const shells: { name: string; bin: string | null; argv: (bin: string) => string[] }[] = IS_WIN
+const powerShell = (bin: string, line: string) => [bin, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", line];
+const posix = (bin: string, line: string) => [bin, "-c", line];
+const shells: { name: string; bin: string | null; argv: (bin: string, line: string) => string[] }[] = IS_WIN
   ? [
       { name: "Windows PowerShell 5.1", bin: Bun.which("powershell"), argv: powerShell },
       { name: "PowerShell 7", bin: Bun.which("pwsh"), argv: powerShell },
@@ -89,6 +102,7 @@ const env: Record<string, string | undefined> = {
   HOME: home,
   USERPROFILE: home,
   GETTY_HOME: gettyHome,
+  GETTY_BUN_MIRROR: "http://127.0.0.1:9",
   CLAUDE_PLUGIN_ROOT: ROOT,
   CLAUDE_PROJECT_DIR: project,
   THINKTWICE_CONFIG: join(ROOT, "examples", "thinktwice.json"),
@@ -128,15 +142,15 @@ function denied(stdout: string): boolean {
   }
 }
 
-process.stdout.write(`hook line: ${line}\nGETTY_HOME: ${gettyHome}\n`);
+process.stdout.write(`guard line:  ${guard}\nensure line: ${ensure}\nGETTY_HOME: ${gettyHome}\n`);
 try {
-  for (const shell of shells) {
+  for (const [i, shell] of shells.entries()) {
     if (shell.bin === null) {
       process.stdout.write(`FAIL ${shell.name}: not found on this machine\n`);
       failed = true;
       continue;
     }
-    const argv = shell.argv(shell.bin);
+    const argv = shell.argv(shell.bin, guard);
     process.stdout.write(`-- ${shell.name} (${shell.bin})\n`);
 
     const deny = await run(argv, payload("rm -rf /"));
@@ -147,6 +161,16 @@ try {
 
     const closed = await run(argv, payload("ls"), { THINKTWICE_CONFIG: broken, THINKTWICE_ON_FAILURE: "closed" });
     check(shell.name, "a broken configuration with THINKTWICE_ON_FAILURE=closed exits 2", closed.code === 2 && closed.stdout === "", closed);
+
+    const empty = join(tmp, `getty-home-${i}`);
+    mkdirSync(empty);
+    const skipped = await run(argv, payload("rm -rf /"), { GETTY_HOME: empty });
+    const untouched = readdirSync(empty).length === 0;
+    check(shell.name, "Bun not installed: the guard exits 0, says nothing on stdout, installs nothing",
+      skipped.code === 0 && skipped.stdout === "" && skipped.stderr.includes("run-ready skipped dist/hook.js") && untouched, skipped);
+
+    const ensured = await run(shell.argv(shell.bin, ensure), { ...recorded, cwd: project });
+    check(shell.name, "ensure with the runtime ready: exit 0, nothing on stdout", ensured.code === 0 && ensured.stdout === "", ensured);
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true });

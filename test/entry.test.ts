@@ -1,7 +1,8 @@
 // The bundled entries in dist/, started the way the plugin starts them, on the pinned Bun:
 // through getty-bun.sh (Linux, macOS), and on Windows through getty-bun.cmd, once under
-// cmd.exe and once under PowerShell, the hook line of hooks/hooks.json. Tests what is
-// committed, so run `bun run build` first after a change under src/.
+// cmd.exe and once under PowerShell, there in the dot form of the hook lines of
+// hooks/hooks.json, but with `run`. Tests what is committed, so run `bun run build` first
+// after a change under src/.
 //
 // Windows: only the CI job on a Windows runner runs the three getty-bun.cmd suites; everywhere
 // else they show as skipped. The sh suite does not run on Windows on purpose; the way through
@@ -82,8 +83,9 @@ type Launch = (entry: string, args: string[]) => string[];
 const viaSh: Launch = (entry, args) => ["sh", SH, "run", entry, ...args];
 // cmd /c: the batch part of getty-bun.cmd, which starts getty-bun.ps1 under Windows PowerShell 5.1.
 const viaCmd: Launch = (entry, args) => ["cmd.exe", "/d", "/c", CMD, "run", entry, ...args];
-// The hook line of hooks/hooks.json under a PowerShell hook shell: the dot runs getty-bun.cmd
-// through cmd.exe, and the exit code is the entry's (2 included).
+// The dot form of the hook lines of hooks/hooks.json under a PowerShell hook shell, with `run`
+// (the PreToolUse line itself uses `run-ready`): the dot runs getty-bun.cmd through cmd.exe,
+// and the exit code is the entry's (2 included).
 const viaPowerShell = (exe: string): Launch => (entry, args) => [
   exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
   `. '${CMD}' run ${entry} ${args.join(" ")}; exit $LASTEXITCODE`,

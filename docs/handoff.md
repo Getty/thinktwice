@@ -49,8 +49,10 @@ rebuild as a plugin on getty-bun, with handlers added.
   0.3.4 / `v0.3.4` (0.3.3 before, k37).
 - Starters: rendered from agent-bun-runtime at that tag, v0.3.4 (pin 1.4.5, no platforms
   line).
-- Hook line: the `.cmd` polyglot with `run`, timeout 600. The handler timeout is capped
-  at 100 s.
+- Hook lines, all through the `.cmd` polyglot, timeout 600 (k39, 2026-12-22): on Bash
+  `run-ready dist/hook.js` with `onFailure: "block"`, beside it `ensure`; on SessionStart
+  `ensure` (both `"continue"`). Not `run` with `"block"`: a failed download would then block
+  every Bash command. The handler timeout is capped at 100 s.
 - Handlers and MCP server names may come from the project (`.claude/thinktwice.json`,
   `.claude/thinktwice.local.json`, `.mcp.json`): a project's file is as trusted as its
   `settings.json` hooks.

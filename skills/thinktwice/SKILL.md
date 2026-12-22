@@ -1,6 +1,6 @@
 ---
 name: thinktwice
-description: "Use when a Bash command was stopped by thinktwice ('thinktwice: this command was stopped', 'needs the user's confirmation', '# ack:<id>'), when writing or changing thinktwice rules or handlers (thinktwice.json, ~/.claude/thinktwice.json, .claude/thinktwice.json, .claude/thinktwice.local.json), when running thinktwice check, rules, selftest, init or log, or when the thinktwice hook fails with a 'getty-bun: ' or 'agent-bun-runtime: ' line."
+description: "Use when a Bash command was stopped by thinktwice ('thinktwice: this command was stopped', 'needs the user's confirmation', '# ack:<id>'), when writing or changing thinktwice rules or handlers (thinktwice.json, ~/.claude/thinktwice.json, .claude/thinktwice.json, .claude/thinktwice.local.json), when running thinktwice check, rules, selftest, init or log, or when the thinktwice hook itself fails ('blocking because onFailure is \"block\"', a 'getty-bun: ' or 'agent-bun-runtime: ' line)."
 ---
 
 # thinktwice
@@ -13,8 +13,8 @@ at. A refusal is the user speaking in advance, not an obstacle to route around.
 
 A refusal may arrive prefixed with `PreToolUse:Bash hook error:`. When the text after it
 starts with `thinktwice:`, that is Claude Code's wording for a clean refusal and the hook
-works; a `getty-bun: ` or `agent-bun-runtime: ` line there is a real failure: see "The
-hook itself fails".
+works. `blocking because onFailure is "block"`, or a `getty-bun: ` or `agent-bun-runtime: `
+line, is a real failure: see "The hook itself fails".
 
 Read the whole refusal: each `[id]` names a rule, its `why`, its `Check first:` points and,
 from a handler, an `Assessment`. Then act by the marker:
@@ -202,8 +202,18 @@ yet run with thinktwice), so `thinktwice` runs by name there; otherwise run
 
 ## The hook itself fails
 
-A `getty-bun: ` line (the runtime) or `agent-bun-runtime: ` line (the hook entry):
-[references/runtime.md](references/runtime.md).
+When the hook crashes, times out or finds a damaged Bun, Claude Code 2.1.295 or later blocks
+the command. No rule judged it, and as long as the hook fails, every Bash command is
+blocked, also the ones that would repair it. One failure concerns a single command only:
+`HOOK_INPUT_INVALID: stdin holds more than 1048576 bytes`, a command that is too large;
+write its content with the file tools and send a shorter command. Do not get around any
+other failure: no other tool that runs the same command, no edit of the plugin, its hooks
+or the settings. Report the refusal text to the user, who repairs the runtime in a terminal
+of their own or switches the plugin off with `/plugin`. What to tell them, by the `getty-bun: ` line (the runtime)
+or `agent-bun-runtime: ` line (the hook entry): [references/runtime.md](references/runtime.md).
+
+While Bun is not installed yet, or its download failed, commands run **unchecked**. If you
+learn of it, tell the user, and do not use that window for a command a rule would stop.
 
 A broken configuration file does not fail the hook: it is skipped whole and the other
 files still apply. The user gets a notice on every Bash command. You see it at the end of

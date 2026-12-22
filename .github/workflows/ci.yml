@@ -86,8 +86,8 @@ jobs:
         # On the rebuilt dist/, which the next step holds equal to the committed one.
         run: '"$BUN" test ./test/'
 
-      - name: The hook line under sh and bash
-        # Exactly the line of hooks/hooks.json through the polyglot (dash re-runs it under
+      - name: The hook lines under sh and bash
+        # Exactly the lines of hooks/hooks.json through the polyglot (dash re-runs them under
         # bash where /bin/sh is dash); details in the script.
         run: '"$BUN" .github/scripts/hook-line.ts'
 
@@ -132,7 +132,7 @@ jobs:
   windows:
     # The Windows side, small (k13): the starter through the polyglot getty-bun.cmd under
     # Windows PowerShell 5.1, frozen install, typecheck, the suite on the committed dist/,
-    # and the hook line of hooks/hooks.json under every hook shell Claude Code may use there.
+    # and the hook lines of hooks/hooks.json under every hook shell Claude Code may use there.
     # No rebuild and no dist/ comparison: the check job holds dist/ to src/; whether the
     # build is byte for byte the same on Windows is not checked.
     name: windows
@@ -206,6 +206,6 @@ jobs:
         # On the committed dist/.
         run: '"$BUN" test ./test/'
 
-      - name: The hook line under Windows PowerShell 5.1, PowerShell 7 and Git Bash
-        # Exactly the line of hooks/hooks.json, `rm -rf /` on stdin: deny; details in the script.
+      - name: The hook lines under Windows PowerShell 5.1, PowerShell 7 and Git Bash
+        # Exactly the lines of hooks/hooks.json; details in the script.
         run: '"$BUN" .github/scripts/hook-line.ts'

@@ -1,30 +1,57 @@
 # When the thinktwice hook fails or stays silent
 
-thinktwice runs on Bun through getty-bun. The hook line in `hooks/hooks.json` calls the
-plugin's starter, which installs the pinned Bun into `<GETTY_HOME>/runtimes/bun/`
-(`GETTY_HOME` defaults to `~/.getty`) on the first Bash command and then runs the bundled
-entry `dist/hook.js`. `<plugin root>` below is three directories above this file
+thinktwice runs on Bun through getty-bun. The plugin's starter installs the pinned Bun into
+`<GETTY_HOME>/runtimes/bun/` (`GETTY_HOME` defaults to `~/.getty`); `hooks/hooks.json` calls
+it in two ways:
+
+- `ensure`, at session start and next to the check on every Bash command: installs a missing
+  Bun. When it fails, the command still runs.
+- `run-ready dist/hook.js`, on every Bash command: the check. It never installs. While Bun is
+  missing it exits 0 and the command runs **unchecked**; that is also so for the first
+  Bash command when no session start installed Bun before it.
+
+`<plugin root>` below is three directories above this file
 (`<plugin root>/skills/thinktwice/references/runtime.md`); the starters are
 `<plugin root>/bootstrap/getty-bun.sh` and `getty-bun.ps1`.
 
-A hook that exits 1 is a non-blocking error for Claude Code (documented, not yet run with
-thinktwice): the command runs **unchecked**. Tell the user that thinktwice is not guarding
-until it is fixed, and do not use that window for a command a rule would stop.
+The check has `"onFailure": "block"`: from Claude Code 2.1.295 on, a crash, an exit code other
+than 0 and 2, a timeout, invalid output or a damaged Bun blocks the command (what of this ran
+live: `<plugin root>/README.md`, "When the hook itself fails"). Before 2.1.295 such a command
+runs unchecked (documented); tell the user, and do not use that window for a command a rule
+would stop.
+
+**While the check fails, every Bash command of yours is blocked**, the `status` and `ensure`
+lines below included. Then give the user the line to run in a terminal of their own, and wait
+for what it printed. The other way out is also the user's: switch the plugin off with
+`/plugin`, after which nothing is checked. Do neither for them, and do not reach the same
+effect through another tool.
 
 ## 1. Which line
 
 - `agent-bun-runtime: HANDLER_FAILED: <file>: …` with `THINKTWICE_ON_FAILURE=closed`:
   the configuration is broken (bad JSON, a bad regex, a rule without `why` or `id`, a
   handler without `url` or `tool`). The hook exits 2 and every Bash command is refused
-  until the file is fixed: fix it with the file tools, then run `thinktwice rules` and
-  `thinktwice selftest` (both exit 1 and name the file while it is broken). Without
+  until the file is fixed. That fix is the user's: tell them the file and the cause, and do
+  not change thinktwice's configuration files unless they ask you to (SKILL.md, "The hook
+  itself fails"). The user checks the fix in their own terminal with
+  `<plugin root>/bin/thinktwice rules` and `selftest` (both exit 1 and name the file while
+  it is broken). Without
   `closed` a broken file does not fail the hook: it is skipped, the other files apply,
   and the user gets a notice naming it on every Bash command; the agent sees it only at
   the end of a refusal (SKILL.md, "The hook itself fails"). On Claude Code 2.1.339 in
   `-p` with `stream-json`, Linux x64, the notice was an event `type: "system"`,
   `subtype: "informational"`, each line of `content` prefixed with
   `PreToolUse:Bash says: `; not yet seen in an interactive session.
-- `getty-bun: …`: the starter, before thinktwice ran. Go on with 2.
+- `agent-bun-runtime: HOOK_INPUT_INVALID: stdin holds more than 1048576 bytes …`: this one
+  command is too large (over 1 MiB with the hook's other input), and only it is blocked; no
+  defect. Write the content with the file tools and send a shorter command.
+- `agent-bun-runtime: …` otherwise: an error inside thinktwice. Report the line verbatim;
+  it is a defect of the installed release.
+- `getty-bun: … run-ready skipped dist/hook.js`: Bun is not installed yet, the command ran
+  unchecked. Go on with 2.
+- `getty-bun: unsupported target …`: thinktwice cannot run on this system, and every Bash
+  command is blocked. Only switching the plugin off helps; the user does that.
+- `getty-bun: …` otherwise: the starter, before thinktwice ran. Go on with 2.
 - No line, and no command is ever stopped: go to 5.
 
 ## 2. The runtime state
@@ -44,7 +71,7 @@ Report the JSON as printed (`pin`, `target`, `slot`, `state`), and claim nothing
 |---|---|
 | `ready` | Bun is there; the failure is in the hook entry (1) or in 4. |
 | `missing` | Run the same starter with `ensure` (3). |
-| `mismatch` | Report the `slot` path. Do not delete it: removing a slot needs every plugin using it idle and the user's decision; the next `ensure` installs it again. |
+| `mismatch` | A damaged Bun: every Bash command is blocked. Report the `slot` path. Do not delete it: removing a slot needs every plugin using it idle and the user's decision; the user deletes it and runs `ensure`, which installs it again. |
 | `undeclared` | The plugin does not run on this platform; nothing to repair. |
 
 Exit 1 instead of JSON: the starter cannot tell (an unsupported target, such as musl or
@@ -73,7 +100,9 @@ verbatim:
 ## 4. A `ready` slot, and the hook still fails
 
 - Exit 126 or a crash without a `getty-bun: ` line: the slot may hold a damaged executable.
-  Report the slot path (no repair by hand; see `mismatch`).
+  Report the slot path; the way out is the one of `mismatch`.
+- A timeout (600 s): most likely a slow `pattern` or `unless`. The user runs
+  `<plugin root>/bin/thinktwice rules` in their own terminal; it names such patterns.
 - `<plugin root>/dist/hook.js` missing, or `gettyBun.bunVersion` in
   `<plugin root>/package.json` different from the `# version` line of
   `<plugin root>/bootstrap/getty-bun.sh`: a defect of the installed release. Report it;

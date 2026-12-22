@@ -68,11 +68,14 @@ Bash tool's `PATH` (documented; not yet run with thinktwice), so a session calls
 
 thinktwice runs on [Bun](https://bun.sh) through getty-bun, the runtime Getty's plugins
 share; you need no Bun, Node.js or Python of your own. The plugin carries the getty-bun
-starters (`bootstrap/getty-bun.*`), pinned to one exact Bun version. The first Bash
-command after the install waits while the starter downloads that Bun, checks it against the
-pinned SHA256 and installs it into `~/.getty/runtimes/bun/` (`$GETTY_HOME/runtimes/bun/`);
-later commands find it there and need no network. Nothing is put on `PATH` and no shell
-file is changed.
+starters (`bootstrap/getty-bun.*`), pinned to one exact Bun version. A `SessionStart` hook
+downloads that Bun, checks it against the pinned SHA256 and installs it into
+`~/.getty/runtimes/bun/` (`$GETTY_HOME/runtimes/bun/`); Claude Code sends your first prompt
+once that hook has finished (documented; seen in a headless session, below). Where no
+session start came first (the plugin was added in a running session), the first Bash command
+installs it: that command waits for the install and then runs **unchecked**, and so does any
+other started before the install is done. Later commands find Bun there and need no network.
+Nothing is put on `PATH` and no shell file is changed.
 
 What the install needs (Linux, macOS):
 
@@ -91,18 +94,61 @@ pacman, apk); elsewhere, macOS included, it names the tool only. Where `/bin/sh`
 (Debian, Ubuntu), the hook line also needs `bash`, `xargs` and `/proc`.
 
 Until that install has worked, commands are **not** checked: if the download fails
-(offline, a blocked GitHub), the hook ends with one `getty-bun: ` line and exit 1. Claude
-Code documents that as a non-blocking error: a `hook error` notice, and the command runs. In
-a headless session the command ran unchecked and the agent saw nothing of it. The next Bash
-command tries again. To download from a mirror of Bun's release archives, set
-`GETTY_BUN_MIRROR` to its base URL; the pinned SHA256 still decides.
-`sh <plugin>/bootstrap/getty-bun.sh status` prints the runtime's state, `ensure` installs
-it by hand.
+(offline, a blocked GitHub), the installing hook ends with one `getty-bun: ` line and exit 1,
+and the command runs. Claude Code documents that as a non-blocking error with a `hook failed`
+notice in the terminal; an agent in a headless session saw nothing of it. The next Bash
+command tries again. An update of thinktwice that pins another Bun version starts over the
+same way. To download from a mirror of Bun's release archives, set `GETTY_BUN_MIRROR` to its
+base URL; the pinned SHA256 still decides. `sh <plugin>/bootstrap/getty-bun.sh status`
+prints the runtime's state, `ensure` installs it by hand.
 
-The hook line is built for Linux, macOS and Windows (the getty-bun starters). In CI it runs
-on all three (below). What has run so far outside CI, on Linux only: `dist/hook.js` through `getty-bun.sh run`, fed a `PreToolUse`
-payload recorded from Claude Code and a hand-written Codex one (`test/entry.test.ts`); and
-the plugin in headless Claude Code 2.1.339 sessions (`claude -p --plugin-dir`). With Sonnet
+### When the hook itself fails
+
+The hook that checks a command is set to block when it fails (`"onFailure": "block"` in
+`hooks/hooks.json`). That needs **Claude Code 2.1.295 or later**. Before that version a
+failing hook lets the command run (Claude Code's changelog); whether an older version
+loads a hook file with this field has not been tried with thinktwice.
+
+| What happens | The command |
+|---|---|
+| the hook crashes, exits with a code other than 0 and 2, runs into its timeout (600 s) or prints invalid output | blocked |
+| the installed Bun is damaged (its files do not match the pin, or it does not start) | blocked |
+| the starter cannot run Bun here: a system it does not support (Linux with musl such as Alpine, Windows on ARM), or, where `/bin/sh` is dash, `bash`, `xargs` or `/proc` is missing | blocked, every one: do not install thinktwice there |
+| `GETTY_HOME` is not an absolute path, or `GETTY_BUN_LOCK_WAIT` not a whole number of seconds | blocked, every one, until the variable is corrected |
+| the hook's input is over 1 MiB (a command with a huge heredoc) | blocked, only this one: write the content with a file tool and send a shorter command |
+| Bun is not installed yet, or its download failed | runs unchecked |
+| a broken configuration file | not a failure of the hook: the file is skipped, the rules of the other files apply (see "Configuration") |
+
+Run live on Claude Code 2.1.354 with Haiku 5.5, `claude -p --plugin-dir`, Linux x64, on
+copies of the plugin: a crash (`failed; blocking because onFailure is "block"`), a timeout,
+set to 5 s for the run (`timed out; blocking because …`), and a damaged Bun each blocked the
+command. Without Bun and with a failing download it ran, and so it did after a crash with
+`onFailure` taken out. With an empty `GETTY_HOME` and an install slowed down by 8 s, the
+first command waited for the `SessionStart` hook and was checked. Not run: an interactive
+session, macOS, Windows, a Claude Code older than 2.1.295.
+
+`test/hooks.test.ts` holds the exit codes for a missing Bun, a damaged one, a crash, a sound
+run and the install hook. For the rest, that a failure blocks is Claude Code's documentation
+of `onFailure`; that musl and Windows on ARM fail is read from the starter's source, and dash
+without `xargs`, the two variables and an input over 1 MiB were each run once by hand on
+Linux (exit 1).
+
+A hook that fails every time therefore blocks **every** Bash command of the agent, the ones
+that would repair it included. The refusal contains `blocking because onFailure is "block"`
+and the hook's own error. The way out is yours, not the agent's:
+
+- repair the runtime in a terminal of your own: `sh <plugin>/bootstrap/getty-bun.sh status`
+  names the state and the slot. For `mismatch`, end the sessions of every plugin that uses
+  getty-bun, delete the `slot` directory it printed and run the same line with `ensure`; or
+- switch the plugin off with `/plugin` (started with `--plugin-dir`: start without it). From
+  then on nothing is checked.
+
+The hook lines are built for Linux, macOS and Windows (the getty-bun starters). In CI they run
+on all three (below). The live runs that follow used an earlier `hooks/hooks.json`, with one
+hook that installed Bun itself and no `onFailure`. What has run so far outside CI, on Linux
+only: `dist/hook.js` through `getty-bun.sh run`, fed a `PreToolUse` payload recorded from
+Claude Code and a hand-written Codex one (`test/entry.test.ts`); and the plugin in headless
+Claude Code 2.1.339 sessions (`claude -p --plugin-dir`). With Sonnet
 5.5, in the `default`, `acceptEdits`, `bypassPermissions` and `plan` permission modes
 alike: an `ack` rule stopped its command, which ran once it was sent again with a
 leading `# ack:` line; a `block` rule's command never ran, also when the prompt asked the
@@ -134,13 +180,16 @@ permission prompt of an `ask` rule), the permission modes `auto` and `dontAsk`, 
 installed from a marketplace, and an `http` handler against a real endpoint.
 
 The CI (`.github/workflows/ci.yml`) runs the check on Linux and macOS, and there also the
-hook line of `hooks/hooks.json`, exactly as written, under `sh` and `bash`
+hook lines of `hooks/hooks.json`, exactly as written, under `sh` and `bash`
 (`.github/scripts/hook-line.ts`): `rm -rf /` must be denied, the recorded command must
-pass, and exit code 2 must come through. A smaller Windows job installs Bun through
-`getty-bun.cmd` under Windows PowerShell 5.1, runs the typecheck and the tests on the
-committed `dist/`, and runs the same script under Windows PowerShell 5.1, PowerShell 7 and
-Git Bash, the shells Claude Code may run the hook line in there. All three jobs, the
-hook-line steps included, passed in CI (ubuntu-latest, macos-latest, windows-latest).
+pass, exit code 2 must come through, without an installed Bun the check must let the
+command pass and install nothing, and with one the install hook must exit 0 with nothing on
+stdout. A smaller Windows job installs Bun through `getty-bun.cmd` under Windows PowerShell
+5.1, runs the typecheck and the tests on the committed `dist/`, and runs the same script
+under Windows PowerShell 5.1, PowerShell 7 and Git Bash, the shells Claude Code may run the
+hook lines in there. All three jobs passed in CI (ubuntu-latest, macos-latest,
+windows-latest) with the earlier single hook line; with the present lines they have not run
+yet.
 
 ## Configuration
 
@@ -317,9 +366,8 @@ git push origin v1.0
 
 ### Long commands and slow patterns
 
-The hook waits for the rules; its `timeout` in `hooks/hooks.json` is 600 seconds, set for the
-first install of the runtime. What Claude Code does with a command whose hook ran out of time
-is not yet observed with thinktwice.
+The hook waits for the rules; its `timeout` in `hooks/hooks.json` is 600 seconds. A command
+whose hook runs out of time is blocked ("When the hook itself fails").
 
 **The length limit.** The text the rules see (the command without its leading `# ack:` lines
 and the dropped heredoc bodies, above) may be at most 32 KiB: 32768 characters (UTF-16 code
@@ -557,7 +605,7 @@ thinktwice help | --help | -h             this list (no or another word: the lis
 
 | Variable | |
 |---|---|
-| `THINKTWICE_ON_FAILURE` | `closed`: a hook that fails refuses the command, and a broken configuration file fails the hook (its path and cause on stderr) instead of being skipped. Default: a broken file is skipped and reported, the other files apply (see "Configuration"); a hook that fails otherwise lets the command run, and in a headless session the agent saw nothing of it, the error only in the `hook_response` event; for an interactive session Claude Code documents a `hook error` notice (not yet run with thinktwice). It does not cover a runtime that is not installed yet (above) |
+| `THINKTWICE_ON_FAILURE` | `closed` adds two things to the blocking of `hooks/hooks.json` ("When the hook itself fails"): a broken configuration file fails the hook (its path and cause on stderr) and so refuses every Bash command, instead of being skipped and reported; and an error inside thinktwice ends the hook with exit 2, which blocks on Claude Code before 2.1.295 too. It covers neither a crash before thinktwice's own code runs, nor a timeout, nor a Bun that is not installed yet. Default: a broken file is skipped and reported, the other files apply (see "Configuration") |
 | `THINKTWICE_CONFIG` | one configuration file instead of the user's, the project's and the local one |
 | `THINKTWICE_MCP_FILES` | the files MCP server names are looked up in, separated like `PATH` |
 | `THINKTWICE_STATE` | the state directory (log, handler cache); default on Windows `%LOCALAPPDATA%\thinktwice`, else `$XDG_STATE_HOME/thinktwice`, else `~/.local/state/thinktwice` |
