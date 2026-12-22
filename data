@@ -1,0 +1,40 @@
+---
+claimed_at: 2026-12-22T02:14:56Z
+claimed_by: thinktwice
+class: standard
+completed: 2026-12-22T02:15:03Z
+created: 2026-12-10T05:11:02Z
+id: 39
+priority: high
+started: 2026-12-22T01:50:14Z
+status: done
+title: 'Hook mit "onFailure": "block": ein abgestürzter oder hängender Hook lässt
+  den Befehl nicht mehr durch'
+updated: 2026-12-22T02:15:03Z
+---
+
+Claude Code kann seit 2.1.295 bei einem Hook-Fehler blockieren (Hook-Feld "onFailure": "block"; Skill claude-code-plugin-engineering, Getty/skills aceedc2). Bisher gilt: stürzt der PreToolUse-Hook ab oder läuft in den Timeout, läuft der Bash-Befehl trotzdem. Für eine Sicherheits-Pause ist das falsch herum. Schritte: (1) prüfen, was "Fehler" genau umfasst (Exit-Code ungleich 0 und 2, Timeout, Starter findet kein Bun beim Erststart, ungültiges JSON) und wie das mit dem Erststart des Starters (run-ready übersprungen) zusammenspielt — ein Erststart darf nicht jeden Befehl sperren; (2) hooks/hooks.json setzen, Mindestversion von Claude Code nennen (ältere ignorieren das Feld?); (3) Test, live mit echtem Claude Code: Hook absichtlich abstürzen lassen, Befehl wird blockiert. Zu prüfen auch für loadguard (dort eher nicht: Last-Schutz soll offen scheitern).
+
+2026-12-10 06:50 abr k91 (2026-12-10): ab Codex 0.164.0 verlangt jedes Plugin-Update (auch ein reiner Bun-Pin-Bump) eine neue Hook-Prüfung durch den Nutzer; ein Hook mit onFailure block blockiert bis dahin sein Event. Gilt für Codex; thinktwice liefert Codex noch nicht aus (k7), beim Codex-Manifest mitdenken.
+
+2026-12-10 18:19 abr k96 (2026-12-10, Codex 0.175.0 gemessen): onFailure block nur auf PreToolUse, nie auf Stop/SubagentStop — dort läuft ein dauerhaft scheiternder Hook endlos (335 Fortsetzungen in 120 s, je eine Modellanfrage). Codex 0.153.4 ignoriert onFailure. Codex verwirft stderr bei Exit 1, die getty-bun:-Zeile erreicht den Nutzer dort nicht. Quelle: agent-bun-runtime skills/getty-bun-integration/references/codex.md (Branch next-0.3.4b).
+
+2026-12-22 01:50 Entwurf (Hauptsitzung, agent-developer k45). hooks/hooks.json bekommt drei Einträge: (a) PreToolUse/Bash: 'run-ready dist/hook.js claude-code', onFailure block, timeout 600. (b) PreToolUse/Bash daneben: 'ensure', onFailure continue, timeout 600. (c) SessionStart: 'ensure', onFailure continue, timeout 600. Grund: bleibt es bei 'run' plus block, sperrt ein gescheiterter Download (offline, nicht unterstützte Quelle) jeden Bash-Befehl. run-ready endet bei fehlendem Bun mit 0 (Befehl läuft ungeprüft), bei beschädigtem Slot, Absturz und Timeout mit Fehler (blockiert). SessionStart installiert vor dem ersten Befehl; (b) deckt ein Plugin ab, das mitten in der Sitzung dazukommt, und meldet einen gescheiterten Download. Schritt 1: fehlschlagender Test (test-writer). Schritt 2: Umsetzung (worker). Schritt 3: Live-Lauf (test-writer). Dann Review und Commit.
+
+2026-12-22 01:51 Schritt 1 (test-writer): test/hooks.test.ts steht, uncommittet. Linux x86_64: 3 pass, 4 fail (beide Formtests; 'Bun nicht installiert', weil 'run' laedt statt zu ueberspringen; 'ensure' bei bereitem Slot, weil der Hook fehlt). Typecheck gruen. In einer Wegwerfkopie mit den Zeilen aus dem Entwurf 7/7 gruen. Fuer Schritt 2: .github/scripts/hook-line.ts erwartet genau einen Hook auf Bash und die 'run'-Zeile, muss mitgezogen werden.
+
+2026-12-22 01:55 Schritt 2 (worker): Umsetzung steht, uncommittet: hooks/hooks.json nach Entwurf, hook-line.ts und ci.yml-Kommentare, README, skills/thinktwice, Kopfkommentar src/hook.ts. Linux x86_64: Typecheck gruen, 1028 pass / 16 skip (Windows-Suiten) / 0 fail, hook-line.ts unter sh und bash gruen, dist/ nach Build unveraendert. macOS und Windows noch nicht gelaufen. Offen zur Entscheidung: auf nicht unterstuetzten Zielen (musl, Windows ARM) endet run-ready mit Exit 1, mit onFailure block sperrt das dort jeden Bash-Befehl; auch dash ohne bash/xargs//proc. So dokumentiert; Abhilfe gehoert in agent-bun-runtime. Naechster Schritt: Live-Lauf (test-writer).
+
+2026-12-22 01:57 Schritt 3 (test-writer): Live-Lauf Linux x86_64, Claude Code 2.1.354, Modell claude-haiku-5-5, -p mit --plugin-dir auf Wegwerfkopien; alle 8 Läufe wie erwartet. A1 gesund: Befehl läuft, Marker da. A2 block-Regel: deny, kein Marker. B Absturz: 'failed; blocking because onFailure is "block"', kein Marker. C Hänger (Timeout 5 s): 'timed out; blocking because onFailure is "block"', kein Marker. D leeres Slotverzeichnis (mismatch): blockiert, kein Marker. E kein Bun, Mirror unerreichbar: 'run-ready skipped', Befehl läuft, Marker da. F Absturz ohne onFailure: Marker da (Gegenprobe). G ensure 8 s verzögert, leeres GETTY_HOME: erster Befehl wartet auf SessionStart und wird von der block-Regel abgelehnt (nur -p geprüft, nicht interaktiv). Außerdem Kommentare in test/entry.test.ts berichtigt. macOS und Windows nicht gelaufen.
+
+2026-12-22 01:59 Schritt 4 (worker, nur Text): README "When the hook itself fails" traegt den Beleg des Live-Laufs (Claude Code 2.1.354, Haiku 5.5, claude -p --plugin-dir, Linux x64) und nennt, was nicht lief; uebrige Stellen in README, SKILL.md und references/runtime.md entsprechend berichtigt. runtime.md: eine bei closed kaputte Konfiguration repariert der Nutzer, wie in SKILL.md. CI-Absatz im README und Kopfkommentar hook-line.ts umbrochen. Kein Code, keine hooks-Aenderung; Typecheck gruen, Tests und Build nach dem Textschritt nicht gelaufen (Reviewer). Weiter offen: macOS/Windows-CI mit den neuen Zeilen; run-ready auf nicht unterstuetzten Zielen sperrt jeden Befehl (agent-bun-runtime).
+
+2026-12-22 02:01 Review (thinktwice-reviewer): READY_WITH_NITS, volle Prüfung grün auf Linux x86_64. N1-N4 (nur Texte) gehen zurück an den Worker.
+
+2026-12-22 02:02 N1-N4 behoben (nur README.md, skills/thinktwice/SKILL.md, references/runtime.md). N1: HOOK_INPUT_INVALID ueber 1 MiB sperrt nur diesen Befehl, kein Defekt. N2: was test/hooks.test.ts abdeckt, was abgeleitet ist, was von Hand lief. N3: relatives GETTY_HOME und ungueltiges GETTY_BUN_LOCK_WAIT in der Tabelle. N4: umbrochen. Von Hand auf Linux x86_64 mit temporaerem HOME nachgestellt: relatives GETTY_HOME, GETTY_BUN_LOCK_WAIT=abc und Payload ueber 1 MiB enden je mit Exit 1 und der genannten Zeile. Tests, Typecheck und Build nach diesem Textschritt nicht gelaufen.
+
+2026-12-22 02:04 Commit zurueckgestellt (release-manager): README.md, skills/thinktwice/SKILL.md und references/runtime.md wurden nach dem Review geaendert (N1-N4), danach lief keine Pruefung. Noetig: Nachreview dieses Stands samt Changes-Eintrag (eingetragen, uncommittet).
+
+2026-12-22 02:14 Nachprüfung (thinktwice-reviewer) auf dem Stand NACH den Textkorrekturen N1-N4: READY_WITH_NITS. Volle Prüfung dort selbst gelaufen: Typecheck grün, 1028 pass/16 skip/0 fail, hook-line.ts 10/10, Build ohne Änderung an dist/. Zwei Rest-Nits in SKILL.md (Umbruch, 'One failure') gehen mit k7. Frei zum Commit.
+
+2026-12-22 02:14 Committet als 05db45f (lokal, nicht gepusht). Offen: macOS und Windows erst im CI-Lauf nach dem Push; Live-Lauf nur mit claude -p, keine interaktive Sitzung.
