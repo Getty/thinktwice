@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-22T21:27:16Z
+id: 49
+priority: medium
+status: backlog
+tags:
+- test
+title: 'Fixture pre-tool-use.bash.json: aufgezeichnete Kennungen durch Platzhalter
+  ersetzen'
+updated: 2026-12-22T21:27:16Z
+---
+
+Found in the review of k45: the recorded Bash fixture still holds the ids and paths of the recording. Replace them with placeholders as in pre-tool-use.monitor.json and pre-tool-use.powershell.json, then adjust the tests that read them.
