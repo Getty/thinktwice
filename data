@@ -1,0 +1,13 @@
+---
+class: standard
+created: 2026-12-22T19:28:07Z
+id: 46
+priority: medium
+status: backlog
+tags:
+- performance
+title: 'commands-Regex: quadratische Laufzeit bei vielen Optionen'
+updated: 2026-12-22T19:28:07Z
+---
+
+Ein `commands`-Eintrag aus zwei Wörtern braucht auf feindlichem Text (`git -a git -a …`, 32 KiB) rund 2,8 s je Eintrag (Linux x64, Bun 1.4.5), unter Bash wie unter PowerShell. Vor k42 schon so. slowPatterns sieht die aus `commands` erzeugten Regexe nicht an.
