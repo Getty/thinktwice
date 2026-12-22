@@ -1,0 +1,33 @@
+---
+claimed_at: 2026-12-22T20:18:21Z
+claimed_by: thinktwice
+class: standard
+completed: 2026-12-22T20:18:21Z
+created: 2026-12-22T19:19:02Z
+id: 43
+priority: high
+started: 2026-12-22T20:18:21Z
+status: done
+tags:
+- windows
+- rules
+title: 'Beispielregeln für Windows: Löschen, Datenträger, Neustart'
+updated: 2026-12-22T20:18:21Z
+---
+
+Drei neue Regeln in examples/thinktwice.json, je mit hit und miss, Groß/klein egal, ohne Warnung von slowPatterns, gültig in beiden Shell-Werkzeugen:
+- win-delete (block, wie rm-root): rekursives Löschen eines Laufwerks, System- oder Benutzerordners. Remove-Item und Aliase (rm, ri, rd, rmdir, del, erase) mit -Recurse samt Abkürzungen und -Recurse:$true, Parameter in jeder Reihenfolge, -Path/-LiteralPath, mit und ohne Anführungszeichen, \ und /; cmd rd|rmdir /s und del /s, auch `cmd /c` und `cmd //c` aus Git Bash. Ziele: Laufwerkswurzel, Windows, Users, Users\NAME, Program Files, ProgramData, ~, $HOME, $env:USERPROFILE, $env:SystemRoot, %USERPROFILE% und ähnliche, auch mit \*. Unterordner eines Projekts sind miss.
+- win-disk: Format-Volume, Clear-Disk, Initialize-Disk, Remove-Partition, diskpart, format X:. miss: Format-Table, Get-Volume, Get-Disk.
+- win-power: Restart-Computer, Stop-Computer, shutdown /r /s /p /h /g (auch -r -s). miss: Restart-Service, shutdown /a.
+
+2026-12-22 19:24 win-delete (block), win-disk, win-power (ack) added to examples/thinktwice.json, nothing else touched. Selftest with a temporary HOME: 11 rules, all examples hold, no slowPatterns warning. 177 further probes, 1 miss accepted (a folder named rm with a one-letter child before the target). Hostile 32 KiB texts: at most about 14 ms per rule. Run on Linux x64 only, as text; not run in a Windows session. Full suite not run (k42 tests in progress). Not matched on purpose: pipelines, paths held in variables, cd first, .NET calls, robocopy /MIR, APPDATA.
+
+2026-12-22 19:29 Tests: 'selftest' count 8 -> 11 in test/cli.test.ts and test/entry.test.ts; new test in test/core.test.ts: every hit example of win-delete/win-disk/win-power also hits as PowerShell (checked that it fails on a mutated rules copy). Full suite, one process per file, Linux x64, Bun 1.4.5: 1116 pass, 16 skip (15 entry Windows-only cases, 1 config), 0 fail; typecheck passes.
+
+2026-12-22 19:51 Review fixes (examples/thinktwice.json, README.md): win-delete hits the root of the current drive and HOMEPATH; win-disk and win-power hit quoted program names, paths and arguments, Start-Process included; win-power wants shutdown in command position. Selftest: 11 rules hold, no slow warning; hostile 32 KiB texts at most 38 ms per rule. core 790 pass, cli 33 pass, entry 7 pass and 15 skip, Linux x64 only. Full suite, typecheck and build not run. Next: review.
+
+2026-12-22 20:13 Correction: hostile 32 KiB texts do not stay at "at most 38 ms per rule" (note 19:51). Worst seen: about 280 ms (win-delete), 94 ms (win-power).
+
+2026-12-22 20:14 Last nits (examples/thinktwice.json, README.md): win-delete no longer reads the backslash of an escaped ; or ) as the drive root (find -exec examples are miss now; Remove-Item -Recurse \; without a blank is a documented miss); win-power hits start with options (/b, /min, /wait, a title); README names three more missed forms and drops the test counts. Selftest: 11 rules hold, no slow warning. Hostile timing against the previous version on the same generated 32 KiB texts: same within noise (win-delete about 200 ms, win-power about 40 ms). core 790 pass, cli 33 pass, entry 7 pass and 15 skip, Linux x64 only. Full suite, typecheck, build and Windows not run after this change.
+
+2026-12-22 20:18 Committed in 756aa57 together with k42: its tests count and check the new rules (local, not pushed).
