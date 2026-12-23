@@ -1,0 +1,17 @@
+---
+class: standard
+completed: 2026-12-23T18:14:17Z
+created: 2026-12-23T18:12:00Z
+id: 51
+priority: high
+started: 2026-12-23T18:14:17Z
+status: done
+tags:
+- release
+title: 'Stamp 0.11.3: version, Changes, README, dist'
+updated: 2026-12-23T18:14:17Z
+---
+
+Release approved by Getty on 2026-12-23. Done when: version 0.11.3 in package.json, src/version.ts, .codex-plugin/plugin.json; Changes stamped (UTC) with a fresh NEXT section; README paragraph on the marketplace version replaced; docs/handoff.md point 5 updated; dist/ rebuilt; full check green with dist/ unchanged; stamp diff reviewed; one local commit. No push, no tag, no catalog, nothing new. Steps: worker (versions, README), main (handoff), release-manager (Changes, dist), reviewer, release-manager (commit).
+
+2026-12-23 18:14 Committed as a99284cad361b3709300e1fbcf5f3ae06d6181e4 (local, not pushed). Check as reported by the review: READY, 1158 pass, 16 skip, 0 fail, dist/ unchanged after build, 18 hook lines ok; nit on docs/handoff.md accepted. No tag, no publish.
