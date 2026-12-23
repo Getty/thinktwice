@@ -86,8 +86,11 @@ rebuild as a plugin on getty-bun, with handlers added.
 - 2026-12-22 (hub brief thinktwice-monitor): `Monitor` is in the matcher and counts as Bash
   (k45). Claude Code hands its commands to a `Bash` matcher since 2.1.314 (documented;
   measured on 2.1.356, Linux), so this closes the gap for earlier versions. `selftest` stays
-  exact on every platform (k47, the main agent's choice: rule files are shared). k47 is
-  covered by unit tests only, no Windows run. Commands a skill injects run unchecked: k48.
+  exact on every platform (k47, the main agent's choice: rule files are shared). Commands a
+  skill injects run unchecked: k48.
+- 2026-12-23 (hub brief release-prep, k50): the suite, the hook lines and headless sessions
+  (Claude Code 2.1.357, Haiku) ran on a Windows 11 VM at `2b9585d`: Monitor, the wide
+  `commands` in Bash (k47), heredocs, a failing hook, a start without the runtime. No bug found.
 
 ## Open
 
@@ -103,18 +106,16 @@ No work on that server or for its tool remains (Getty, 2026-12-06).
 2. `README.md`, `skills/thinktwice/SKILL.md` (writing rules and handlers, what to do when
    a command was stopped), a setup skill per `getty-bun-integration`.
 3. `.github/workflows/ci.yml` runs Linux, macOS and Windows (job `windows` since k13) and
-   the hook-line step of `check`; all green in CI run 48143045108 on `b290747` (k36).
+   the hook-line step of `check`; all green in CI run 51175033427 on `2b9585d`.
 4. Codex (k7, 2026-12-22): `.codex-plugin/plugin.json` and `hooks/codex-hooks.json` are there;
    the entry in the `getty` marketplace is the hub's, after the first tag that holds them.
    Ran live on codex-cli 0.153.4 and 0.175.0 (Linux x64, mock model; README, "Codex").
    Open: a run on Windows (a failing check lets the command run there, k41), and whether the guard
    gets `onFailure: "block"` (Codex 0.173 or later; it would also block Bash after every
    update until the hooks are approved again): Getty's decision.
-5. Publish: `Getty/thinktwice` is public since 2026-12-06. v0.11.0 is tagged; 0.11.1
-   (SDK 0.3.3, add-context for a broken file, k37) and 0.11.2 (SDK 0.3.4, starters with
-   https-only redirects) are stamped locally; their tags and the entry
-   in the `getty` marketplace (`.claude-plugin/marketplace.json`, README table and install
-   lines) are the hub session's, with Getty's word (agent-developer k17).
+5. Publish: `Getty/thinktwice` is public since 2026-12-06. v0.11.0, v0.11.1 and v0.11.2 are
+   tagged and on `origin`; the `getty` marketplace pins `v0.11.2`. The next release is prepared
+   (k50), nothing is stamped; its tag and the marketplace `ref` wait for Getty's word.
 
 ## When every point is done
 

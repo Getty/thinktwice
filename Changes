@@ -1,10 +1,20 @@
 Revision history for thinktwice
 
 {{$NEXT}}
+  - A hook that fails no longer lets the command run: when the check crashes,
+    times out, prints invalid output or finds a damaged Bun, Claude Code
+    (2.1.295 or later) blocks the command. While the check keeps failing,
+    every Bash, PowerShell and Monitor command is blocked, also on systems
+    the runtime does not support (musl, Windows on ARM) and, where `/bin/sh`
+    is dash, when `bash`, `xargs` or `/proc` is missing. A command whose hook
+    input is over 1 MiB is blocked too, only that one. README, "When the hook
+    itself fails", has the way out.
   - Claude Code's PowerShell tool is checked like Bash; heredocs and
     here-strings are checked whole there. `thinktwice check --powershell`
     checks a command that way; the log and the handler payload name the
-    `tool`.
+    `tool`. `tool` is a new top-level key of the default payload: an endpoint
+    or MCP tool that rejects unknown fields needs `body` / `arguments`, which
+    replace that payload.
   - Claude Code's Monitor tool is checked like Bash, also before Claude Code
     2.1.314 (from that version on its commands reach a `Bash` hook anyway).
     The log and the handler payload name its `tool` as `Bash`.
@@ -17,12 +27,6 @@ Revision history for thinktwice
   - Three starter rules for Windows: `win-delete` (block), `win-disk` and
     `win-power`. An existing `thinktwice.json` does not get them by itself:
     copy them from `examples/thinktwice.json`.
-  - A hook that fails no longer lets the command run: when the check crashes,
-    times out, prints invalid output or finds a damaged Bun, Claude Code
-    (2.1.295 or later) blocks the command. While the check keeps failing, every
-    Bash, PowerShell and Monitor command is blocked, also on systems the
-    runtime does not support (musl, Windows on ARM); README, "When the hook
-    itself fails", has the way out.
   - Bun is installed at session start, otherwise with the first Bash,
     PowerShell or Monitor command, which then runs unchecked. A failed
     download still blocks nothing.

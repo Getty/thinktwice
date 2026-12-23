@@ -56,14 +56,15 @@ Measured means Claude Code 2.1.356 with Haiku in headless sessions (`claude -p`)
 Through Monitor, in the `bypassPermissions` and `default` modes alike: a harmless command ran;
 an `ack` rule refused its command, which ran with its `# ack:` line; a `block` rule's command
 never ran, not with an ack line either; an `ask` rule ended as a denial. A crashing check
-blocked the Monitor command (run in `bypassPermissions` only). A refusal shows as
+blocked the Monitor command (run in `bypassPermissions` only). A refusal can show as
 `PreToolUse:Monitor hook error:`. A Monitor command that is let through runs in `/bin/bash`.
 
 A `Bash` matcher gets a Monitor command as a `Bash` call from Claude Code 2.1.314 on
 (documented); with the earlier matcher `Bash|PowerShell` a refusal held too (measured). Naming
-`Monitor` in the matcher covers versions before 2.1.314, by the documentation. Not run: a
-WebSocket Monitor, Windows (Monitor exists there only with Git Bash, documented), macOS, a
-version before 2.1.314. For Codex see "Codex".
+`Monitor` in the matcher covers versions before 2.1.314, by the documentation. On
+Windows, where Monitor exists only with Git Bash (documented), it was run too ("Windows and
+PowerShell"). Not run: a WebSocket Monitor, macOS, a version before 2.1.314. For Codex see
+"Codex".
 
 ## Install
 
@@ -171,9 +172,9 @@ copies of the plugin: a crash (`failed; blocking because onFailure is "block"`),
 set to 5 s for the run (`timed out; blocking because …`), and a damaged Bun each blocked the
 command. Without Bun and with a failing download it ran, and so it did after a crash with
 `onFailure` taken out. With an empty `GETTY_HOME` and an install slowed down by 8 s, the
-first command waited for the `SessionStart` hook and was checked. On Windows the crash and the
-empty `GETTY_HOME` were run ("Windows and PowerShell"). Not run: an interactive session, macOS,
-a Claude Code older than 2.1.295.
+first command waited for the `SessionStart` hook and was checked. On Windows the crash, the
+damaged Bun, the failing download and the empty `GETTY_HOME` were run ("Windows and
+PowerShell"). Not run: an interactive session, macOS, a Claude Code older than 2.1.295.
 
 `test/hooks.test.ts` holds the exit codes for a missing Bun, a damaged one, a crash, a sound
 run and the install hook. For the rest, that a failure blocks is Claude Code's documentation
@@ -239,9 +240,9 @@ two PowerShells. A smaller Windows job installs Bun through `getty-bun.cmd` unde
 PowerShell 5.1, runs the typecheck and the tests on the committed `dist/`, and runs the same
 script under Windows PowerShell 5.1, PowerShell 7 and Git Bash, the shells Claude Code may
 run the hook lines in there. All three jobs passed in CI (ubuntu-latest, macos-latest,
-windows-latest) with the hook lines, those for Codex included, the check of the PowerShell tool
-and the starter rules for Windows. With `Monitor` in the matcher and the wider match of
-`commands` in the Bash tool on Windows they have not run yet.
+windows-latest) with the hook lines, those for Codex included, the check of the PowerShell tool,
+the starter rules for Windows, `Monitor` in the matcher and the wider match of `commands` in the
+Bash tool on Windows.
 
 ### Windows and PowerShell
 
@@ -255,8 +256,8 @@ find the program with an extension or as a quoted path: `git push` finds `Git Pu
 `npm.cmd publish`. So an entry that depends on case stops more there: `git branch -D` also stops
 `git branch -d`. In the Bash tool on Linux and macOS, and in WSL, which is a Linux, `commands`
 match exactly as written. `thinktwice selftest` compares exactly on every platform, since rule
-files are shared between machines. The match in the Bash tool on Windows is covered by unit tests
-with a set platform only; it has not run on Windows.
+files are shared between machines. The match in the Bash tool was also run in sessions on Windows
+(below).
 
 What else differs for a command of the PowerShell tool:
 
@@ -293,9 +294,9 @@ without a path, and after `sudo`, `ssh HOST`, `psexec HOST`, `cmd /c`, `powershe
 else it is missed (`env X=1 shutdown /s`, `if exist x shutdown /s`).
 
 Run live on 2026-12-22, before `commands` matched wider in the Bash tool and `Monitor` was in the
-matcher, on a Windows 11 test machine with Git Bash: Claude Code 2.1.354 with
-Haiku, `claude -p --plugin-dir`, with harmless marker commands and rules for them, in the Bash
-and in the PowerShell tool:
+matcher (the run with both follows), on a Windows 11 test machine with Git Bash: Claude Code
+2.1.354 with Haiku, `claude -p --plugin-dir`, with harmless marker commands and rules for them,
+in the Bash and in the PowerShell tool:
 
 - A harmless command ran. An `ack` rule stopped its command, which ran with the `# ack:` line
   when the prompt gave the approval and did not run without one. A `block` rule's command never
@@ -309,14 +310,30 @@ and in the PowerShell tool:
   command, which was checked.
 - A session with `--tools PowerShell` was checked too.
 
-The test suite passed there, the cases that need `sh` or `bash` skipped, and so did the hook
-lines under Windows PowerShell 5.1, PowerShell 7 and Git Bash. Each command takes longer than
-on Linux: with the starter rules the hooks added 1.3 s under Git Bash, 1.4 s under Windows
-PowerShell 5.1 and 1.6 s under PowerShell 7 (median of 15 runs), in the sessions 2.0 s
-(median).
+Run live on 2026-12-23, with both in place, on a Windows 11 VM with Git for Windows: Claude Code
+2.1.357 with Haiku, `claude -p --plugin-dir`:
 
-Not run on Windows: an interactive session (so no `ask` prompt), handlers, a machine without Git
-Bash, Windows on ARM (its runtime is not supported, "When the hook itself fails"), Codex.
+- Monitor: a harmless command ran, an `ack` rule stopped its command, which ran with its
+  `# ack:` line when approved, and a `block` rule's command never ran.
+- In the Bash tool a rule for `git version` blocked `git.exe version`, `Git version`, the
+  program as a quoted full path and `git -C . version` too.
+- The safe heredoc forms passed in Bash, an unquoted heredoc was stopped, and so was a
+  PowerShell here-string with a rule's words in it.
+- A crashing hook and a damaged Bun blocked the commands of Bash, PowerShell and Monitor. A
+  broken configuration file was skipped and named, and the valid one still applied.
+- With an empty `GETTY_HOME`, and a blank in its path and the plugin's, Bun was installed at
+  session start (12.9 s) and the first command was checked. With an unreachable mirror the
+  commands ran unchecked, and the agent saw nothing of it.
+
+The test suite passed there (1065 passed, none failed, 115 skipped, mostly the cases that need
+`sh` or `bash`), and so did the hook lines under Windows PowerShell 5.1, PowerShell 7 and Git
+Bash. Each command takes longer than on Linux: both hook lines together took 1.5 to 2.0 s under
+Git Bash and about 1.7 s under both PowerShells (medians of two runs of 10). In the sessions the
+check took 2.5 s (median of 48 calls), twice much longer, 14 s and 21 s, cause not found.
+
+Not run on Windows: an interactive session, an `ask` rule, HTTP and MCP handlers in a session, a
+machine without Git Bash, Windows on ARM (its runtime is not supported, "When the hook itself
+fails"), Codex.
 
 ## Configuration
 
