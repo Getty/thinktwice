@@ -1,6 +1,8 @@
 Revision history for thinktwice
 
 {{$NEXT}}
+
+0.11.3    2026-12-23 18:12:33Z
   - A hook that fails no longer lets the command run: when the check crashes,
     times out, prints invalid output or finds a damaged Bun, Claude Code
     (2.1.295 or later) blocks the command. While the check keeps failing,

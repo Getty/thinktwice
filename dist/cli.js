@@ -728,7 +728,7 @@ function restoreUserEnv(env) {
   return out;
 }
 // src/version.ts
-var VERSION = "0.11.2";
+var VERSION = "0.11.3";
 
 // src/mcp.ts
 var PROTOCOL = "2025-06-18";

@@ -1510,7 +1510,7 @@ import { readFileSync as readFileSync2 } from "fs";
 import { delimiter, join as join2 } from "path";
 
 // src/version.ts
-var VERSION = "0.11.2";
+var VERSION = "0.11.3";
 
 // src/mcp.ts
 var PROTOCOL = "2025-06-18";

@@ -77,12 +77,8 @@ In Claude Code, from Getty's marketplace:
 
 Then start a new session.
 
-The marketplace installs the latest release, 0.11.2; this README describes `main`, which is
-ahead of it. Not in 0.11.2: the check of the PowerShell tool (its commands run unchecked
-there), the wider match of `commands` in the Bash tool on Windows, the starter rules for
-Windows, the Codex plugin, the install of Bun at session start, and blocking when the hook
-itself fails (in 0.11.2 the command then runs unchecked). Monitor commands are checked in
-0.11.2 only from Claude Code 2.1.314 on (documented). See [Changes](Changes).
+The marketplace installs the latest release. This README describes `main`, which can be ahead
+of it; what is not released yet stands at the top of [Changes](Changes).
 
 To run `main` from a checkout (nothing to build, `dist/` is committed):
 

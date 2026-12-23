@@ -114,8 +114,9 @@ No work on that server or for its tool remains (Getty, 2026-12-06).
    gets `onFailure: "block"` (Codex 0.173 or later; it would also block Bash after every
    update until the hooks are approved again): Getty's decision.
 5. Publish: `Getty/thinktwice` is public since 2026-12-06. v0.11.0, v0.11.1 and v0.11.2 are
-   tagged and on `origin`; the `getty` marketplace pins `v0.11.2`. The next release is prepared
-   (k50), nothing is stamped; its tag and the marketplace `ref` wait for Getty's word.
+   tagged and on `origin`; the `getty` marketplace pins `v0.11.2`. 0.11.3 is
+   approved (Getty, 2026-12-23) and stamped (k51); the push, its tag and the marketplace `ref`
+   are done from the hub.
 
 ## When every point is done
 
