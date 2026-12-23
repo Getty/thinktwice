@@ -1,0 +1,21 @@
+---
+class: standard
+completed: 2026-12-23T16:49:36Z
+created: 2026-12-23T16:11:18Z
+id: 50
+priority: high
+started: 2026-12-23T16:49:36Z
+status: done
+tags:
+- release
+- windows
+title: 'Release prep after 0.11.2: review of the whole diff, Windows run on the final
+  tree'
+updated: 2026-12-23T16:49:36Z
+---
+
+State 2b9585d. Done when: (1) one review of the whole diff v0.11.2..HEAD with the full check, Changes and README compared with the commits; (2) the suite, the hook lines and headless Claude Code sessions on a Windows 11 VM: PowerShell, Monitor, heredocs, k47 in the Bash tool, a failing hook blocks, first start without the runtime; (3) a version proposal and the release steps. No push, tag or version bump here. Bugs found become cards or small local commits.
+
+2026-12-23 16:45 Review of v0.11.2..2b9585d: READY_WITH_NITS, no code defect (Linux x64: 1158 pass, 16 skip, 0 fail; CI green on Linux, macOS, Windows). Windows 11 VM at 2b9585d: 1065 pass, 115 skip, 0 fail, hook lines ok, headless sessions ok, no bug. README, Changes and docs/handoff.md corrected in the tree; next: review, commit.
+
+2026-12-23 16:49 Committed d456e7d (README.md, Changes, docs/handoff.md), local, not pushed, no tag or version change. The version proposal and release steps go into the main agent's report.
